@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Depth Layering - Texto Atrás do Apresentador</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body, html {
+      width: 1080px;
+      height: 1920px;
+      overflow: hidden;
+      background-color: #07090e;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: #fff;
+    }
+    .video-stage {
+      position: relative;
+      width: 1080px;
+      height: 1920px;
+      background: radial-gradient(circle at 50% 30%, #151d2f 0%, #060911 85%);
+      overflow: hidden;
+    }
+
+    /* CAMADA 1: FUNDO / B-ROLL */
+    .layer-background {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      opacity: 0.65;
+    }
+    .layer-background video,
+    .layer-background .grid-pattern {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .grid-pattern {
+      background-size: 80px 80px;
+      background-image: 
+        linear-gradient(to right, rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+    }
+
+    /* CAMADA 2: TEXTO GIGANTE E MOTION GRAPHICS (ATRÁS DA PESSOA) */
+    .layer-text-behind {
+      position: absolute;
+      top: 260px;
+      left: 0;
+      width: 1080px;
+      z-index: 2; /* Fica entre o fundo e o sujeito */
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .giant-title {
+      font-size: 140px;
+      font-weight: 900;
+      line-height: 0.88;
+      text-transform: uppercase;
+      letter-spacing: -4px;
+      text-align: center;
+      color: #ffffff;
+      text-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+    }
+    .giant-title .highlight {
+      color: #38bdf8; /* Azul cyan elétrico */
+      display: block;
+    }
+    .subtitle-badge {
+      margin-top: 30px;
+      padding: 10px 24px;
+      background: rgba(56, 189, 248, 0.15);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: 9999px;
+      font-size: 26px;
+      font-weight: 700;
+      color: #7dd3fc;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+    }
+
+    /* CAMADA 3: APRESENTADOR / AVATAR RECORTADO */
+    .layer-subject {
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 1080px;
+      height: 1400px;
+      z-index: 3; /* Passa na frente do texto da Camada 2 */
+      pointer-events: none;
+      display: flex;
+      justify-content: center;
+      align-items: flex-end;
+    }
+    .subject-media {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      object-position: bottom center;
+    }
+
+    /* CAMADA 4: HUD, TRACKER E LEGENDAS (NA FRENTE DE TUDO) */
+    .layer-hud {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      pointer-events: none;
+    }
+    .tracker-pill {
+      position: absolute;
+      top: 60px;
+      right: 60px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 24px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 9999px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 1px;
+    }
+    .tracker-bars {
+      display: flex;
+      gap: 4px;
+    }
+    .tracker-bar {
+      width: 8px;
+      height: 18px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.2);
+    }
+    .tracker-bar.active {
+      background: #38bdf8;
+      box-shadow: 0 0 8px #38bdf8;
+    }
+    .tech-pill {
+      position: absolute;
+      bottom: 220px;
+      left: 60px;
+      padding: 8px 18px;
+      background: rgba(30, 41, 59, 0.9);
+      border-left: 4px solid #38bdf8;
+      border-radius: 4px;
+      font-size: 22px;
+      font-family: monospace;
+      color: #94a3b8;
+    }
+    .captions-box {
+      position: absolute;
+      bottom: 80px;
+      left: 80px;
+      right: 80px;
+      text-align: center;
+      background: rgba(0, 0, 0, 0.65);
+      backdrop-filter: blur(8px);
+      padding: 24px 32px;
+      border-radius: 18px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 44px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+    .captions-box .word.active {
+      color: #facc15; /* Palavra ativa amarela */
+      text-shadow: 0 0 16px rgba(250, 204, 21, 0.6);
+    }
+  </style>
+  <!-- Carregamento do GSAP local ou CDN -->
+  <script src="../../../../node_modules/gsap/dist/gsap.min.js"></script>
+</head>
+<body>
+  <div class="video-stage">
+    <!-- Camada 1: Background -->
+    <div class="layer-background">
+      <div class="grid-pattern"></div>
+    </div>
+
+    <!-- Camada 2: Texto Gigante Atrás da Pessoa -->
+    <div class="layer-text-behind" id="textBehind">
+      <h1 class="giant-title">
+        VÍDEO VIROU
+        <span class="highlight">CÓDIGO</span>
+      </h1>
+      <div class="subtitle-badge">01 ARQUITETURA MULTIMODAL</div>
+    </div>
+
+    <!-- Camada 3: Sujeito com Fundo Transparente -->
+    <div class="layer-subject" id="subjectLayer">
+      <!-- Exemplo com vídeo WebM transparente ou silhueta SVG -->
+      <svg class="subject-media" viewBox="0 0 1080 1400" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="avatarGrad" x1="540" y1="200" x2="540" y2="1400" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#334155" />
+            <stop offset="1" stop-color="#0f172a" />
+          </linearGradient>
+        </defs>
+        <!-- Silhueta geométrica elegante simulando a apresentadora -->
+        <circle cx="540" cy="460" r="180" fill="url(#avatarGrad)" stroke="#475569" stroke-width="4" />
+        <path d="M240 1400 C240 850, 840 850, 840 1400 Z" fill="url(#avatarGrad)" stroke="#475569" stroke-width="4" />
+      </svg>
+    </div>
+
+    <!-- Camada 4: HUD e Legendas -->
+    <div class="layer-hud">
+      <div class="tracker-pill">
+        <span>TERMOS</span>
+        <div class="tracker-bars">
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+        </div>
+        <span style="color:#38bdf8;">3/12</span>
+      </div>
+
+      <div class="tech-pill">FEITO COM HYPERFRAMES + GSAP</div>
+
+      <div class="captions-box">
+        <span>A IA não está apenas editando, ela está </span>
+        <span class="word active">programando</span>
+        <span> cada pixel.</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    if (typeof gsap !== 'undefined') {
+      const tl = gsap.timeline({ repeat: -1, repeatDelay: 1 });
+      
+      // Animação cinematográfica: texto surge em escala por trás da cabeça
+      tl.from(".giant-title", {
+        scale: 0.75,
+        y: 80,
+        opacity: 0,
+        duration: 1.2,
+        ease: "back.out(1.6)"
+      })
+      .from(".subtitle-badge", {
+        y: 20,
+        opacity: 0,
+        duration: 0.6,
+        ease: "power2.out"
+      }, "-=0.6")
+      .to(".giant-title .highlight", {
+        color: "#facc15",
+        textShadow: "0 0 35px rgba(250, 204, 21, 0.8)",
+        duration: 0.5,
+        yoyo: true,
+        repeat: 1
+      }, "+=0.3");
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "language": "pt-BR",
+  "timezone": "America/Bahia",
+  "studio_root": "~/devpro/videos-hyperframes",
+  "pillars": [
+    {
+      "id": "ia-tecnologia",
+      "name": "IA, tecnologia e programação",
+      "terms_pt": [
+        "inteligência artificial",
+        "agentes de IA",
+        "programação",
+        "ferramentas para desenvolvedores"
+      ],
+      "terms_en": [
+        "AI agents",
+        "software development",
+        "developer tools"
+      ]
+    },
+    {
+      "id": "carreira",
+      "name": "Carreira e desenvolvimento profissional",
+      "terms_pt": [
+        "crescimento profissional",
+        "transição de carreira",
+        "entrevista de emprego",
+        "portfólio",
+        "habilidades profissionais"
+      ],
+      "terms_en": [
+        "career development",
+        "career change",
+        "job interview",
+        "professional skills"
+      ]
+    }
+  ],
+  "audience": "Pessoas interessadas em tecnologia e profissionais que buscam desenvolvimento e direção de carreira, com comunicação em português brasileiro.",
+  "research": {
+    "recent_days": 30,
+    "reference_languages": [
+      "pt",
+      "en"
+    ],
+    "target_topics": 10,
+    "selection_required": true,
+    "global_virality_claim": false
+  },
+  "production": {
+    "framework": "HyperFrames",
+    "animation": "GSAP",
+    "arcads": false,
+    "primary_format": {
+      "width": 1080,
+      "height": 1920,
+      "fps": 60
+    },
+    "suggested_duration_seconds": [
+      60,
+      90
+    ],
+    "faceless_preset": "rea-editorial-motion-v2",
+    "recorded_preset": "split-screen-editorial-v1",
+    "tts": {
+      "provider": "gemini",
+      "model": "gemini-3.8-flash-tts",
+      "voice": "Charon",
+      "language": "pt-BR",
+      "requires_live_model_check": true
+    },
+    "avatar": {
+      "provider": "heygen",
+      "avatar_id": "8ce51b0330444c599eb3f897311b555d",
+      "voice_id": "52a61b3eb2e343fbac5b8cd044ec91b4"
+    },
+    "horizontal_derivative": "when-requested"
+  },
+  "publication": {
+    "platforms": [
+      "instagram",
+      "linkedin",
+      "tiktok"
+    ],
+    "preferred_provider": "Metricool",
+    "accounts": {},
+    "final_package_approval_required": true,
+    "youtube_autopublish": false
+  },
+  "metricool": {
+    "installation": "discover-in-current-session",
+    "user_configuration": "verify-with-user-or-session",
+    "accounts_inventory": "query-connector-or-authenticated-browser",
+    "preferred_transport": "auto",
+    "revalidate_on_use": true
+  },
+  "recurrence": {
+    "enabled": false,
+    "schedule": null,
+    "note": "Nenhuma cadência foi definida. Uma solicitação ao Dot pode ser contínua sem criar um horário fictício; confirmar qualquer agendamento concreto."
+  }
+}

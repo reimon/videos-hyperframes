@@ -1,0 +1,56 @@
+# Dependencias e ambientes virtuais
+node_modules/
+**/node_modules/
+.venv/
+.venv*/
+**/.venv/
+**/.venv*/
+venv/
+**/venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+
+# Projetos, dados editoriais, marcas e bibliotecas particulares
+videos/
+editorial/
+library/
+assets/avatar/
+assets/sfx/foley/
+brands/*.json
+!brands/editorial-claro.json
+template/references/approved-style/
+
+# HyperFrames caches e artefatos de render
+.hyperframes/
+**/.hyperframes/
+.thumbnails/
+**/.thumbnails/
+.waveform-cache/
+**/.waveform-cache/
+work/
+**/work/
+exports/
+**/exports/
+renders/
+**/renders/
+
+# Videos e audios pesados (arquivos binarios)
+*.mp4
+*.mov
+*.webm
+*.mkv
+*.avi
+*.flv
+finish-browser-complete.mp3
+
+# Logs, variaveis locais e sistema operacional
+.DS_Store
+**/.DS_Store
+.claude-flow/
+**/.claude-flow/
+.env
+**/.env
+.env.*
+**/.env.*
+*.log

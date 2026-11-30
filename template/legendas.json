@@ -1,0 +1,117 @@
+{
+  "reviewed": true,
+  "language": "pt-BR",
+  "source": "Narração sintética local de demonstração, transcrita com Whisper small e conferida com o texto de entrada.",
+  "captions": [
+    {
+      "words": [
+        {
+          "word": "Primeiro,",
+          "start": 0.0,
+          "end": 0.46
+        },
+        {
+          "word": "grave",
+          "start": 0.66,
+          "end": 1.02
+        },
+        {
+          "word": "sua",
+          "start": 1.02,
+          "end": 1.3
+        },
+        {
+          "word": "explicação.",
+          "start": 1.3,
+          "end": 2.06
+        }
+      ],
+      "end": 2.22
+    },
+    {
+      "words": [
+        {
+          "word": "Depois,",
+          "start": 2.42,
+          "end": 2.86
+        },
+        {
+          "word": "a",
+          "start": 3.3,
+          "end": 3.42
+        },
+        {
+          "word": "transcrição",
+          "start": 3.42,
+          "end": 4.1
+        },
+        {
+          "word": "marca",
+          "start": 4.1,
+          "end": 4.5
+        }
+      ],
+      "end": 4.5
+    },
+    {
+      "words": [
+        {
+          "word": "cada",
+          "start": 4.5,
+          "end": 4.82
+        },
+        {
+          "word": "palavra.",
+          "start": 4.82,
+          "end": 5.54
+        }
+      ],
+      "end": 5.7
+    },
+    {
+      "words": [
+        {
+          "word": "Por",
+          "start": 5.94,
+          "end": 6.1
+        },
+        {
+          "word": "fim,",
+          "start": 6.1,
+          "end": 6.38
+        },
+        {
+          "word": "as",
+          "start": 6.68,
+          "end": 6.86
+        },
+        {
+          "word": "cenas",
+          "start": 6.86,
+          "end": 7.12
+        }
+      ],
+      "end": 7.12
+    },
+    {
+      "words": [
+        {
+          "word": "acompanham",
+          "start": 7.12,
+          "end": 7.92
+        },
+        {
+          "word": "sua",
+          "start": 7.92,
+          "end": 8.22
+        },
+        {
+          "word": "fala.",
+          "start": 8.22,
+          "end": 8.66
+        }
+      ],
+      "end": 8.82
+    }
+  ]
+}

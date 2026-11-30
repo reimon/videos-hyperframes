@@ -1,0 +1,4 @@
+interface:
+  display_name: "Radar e Estúdio de Vídeos"
+  short_description: "Pesquisa, roteiro, vídeo e publicação com aprovação"
+  default_prompt: "Use $radar-video-social para pesquisar temas em IA, tecnologia e carreira e mostrar opções antes de produzir."

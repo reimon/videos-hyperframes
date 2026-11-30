@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const ctx={module:{exports:{}}};vm.runInNewContext(fs.readFileSync(__dirname+'/motion.js','utf8'),ctx);
+const m=ctx.module.exports;
+assert.throws(()=>m.mediaWindow({start:2,duration:4,sourceDuration:20,sceneDuration:5}));
+assert.throws(()=>m.mediaWindow({start:0,duration:4,sourceStart:8,sourceDuration:10,sceneDuration:5}));
+assert.throws(()=>m.mediaWindow({start:NaN,duration:4,sourceDuration:10,sceneDuration:5}));
+assert.equal(m.mediaWindow({start:1,duration:3,sourceStart:2,sourceDuration:8,sceneDuration:4,rate:2})['data-media-start'],2);
+let calls=[];const tl={fromTo(...a){calls.push(a);},to(...a){calls.push(a);}};
+m.reveal(tl,[1,2],{start:.5,end:2});assert.equal(calls[0][3],.5);
+assert.throws(()=>m.reveal(tl,[1,2],{start:1.7,end:2}));
+assert.throws(()=>m.reveal(tl,[],{end:2}));
+assert.throws(()=>m.reveal(tl,[1,2],{duration:-.01,stagger:.1,end:2}));
+assert.throws(()=>m.reveal(tl,[1,2],{duration:0,end:2}));
+assert.throws(()=>m.reveal(tl,[1,2],{stagger:Infinity,end:2}));
+console.log('10 checks passed: bounds, source trim, rate, NaN, stagger, empty targets and individual duration');

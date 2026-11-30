@@ -1,0 +1,52 @@
+{
+  "subject_center": {
+    "x": 0.5,
+    "y": 0.65,
+    "width": 0.65,
+    "height": 0.7
+  },
+  "head_forbidden_zone": {
+    "x": 0.5,
+    "y": 0.32,
+    "width": 0.32,
+    "height": 0.28,
+    "description": "Nenhum card ou texto deve obstruir esta área"
+  },
+  "safe_zones": {
+    "title_behind": {
+      "top": "18%",
+      "left": "5%",
+      "width": "90%",
+      "z_index": 2,
+      "description": "Camada intermediária: passa atrás da cabeça/ombros"
+    },
+    "side_hud_left": {
+      "top": "32%",
+      "left": "4%",
+      "width": "24%",
+      "z_index": 4,
+      "description": "Área lateral esquerda segura para badges e contadores"
+    },
+    "side_hud_right": {
+      "top": "32%",
+      "left": "72%",
+      "width": "24%",
+      "z_index": 4,
+      "description": "Área lateral direita segura para métricas e fórmulas"
+    },
+    "top_tracker": {
+      "top": "4%",
+      "right": "4%",
+      "width": "35%",
+      "z_index": 4,
+      "description": "Barra de progresso pedagógico (ex: TERMOS 3/12)"
+    },
+    "captions_lower": {
+      "bottom": "7%",
+      "left": "8%",
+      "width": "84%",
+      "z_index": 4,
+      "description": "Legenda sincronizada palavra por palavra"
+    }
+  }
+}

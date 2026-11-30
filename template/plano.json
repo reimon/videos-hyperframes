@@ -1,0 +1,12 @@
+{
+  "status": "demo",
+  "approved": false,
+  "duration": 10,
+  "scenes": [
+    {
+      "start": 0,
+      "end": 10,
+      "description": "Tela dividida com processo contínuo: gravação, transcrição e animação. Narração sintética de exemplo e espaço reservado para gravação real."
+    }
+  ]
+}

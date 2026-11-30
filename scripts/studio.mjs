@@ -1,0 +1,308 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawnSync} from 'node:child_process';
+import {build,groupWords} from './layout.mjs';
+import {writeDirection} from './direction.mjs';
+import {analyzeRhythm} from './rhythm_qa.mjs';
+import {autoFrameProject} from './auto_frame.mjs';
+import {syncStudio,detectStudioEdits,recordBuildState} from './sync_studio.mjs';
+import {prepProjectMedia} from './media_prep.mjs';
+import {runDoctor} from './doctor.mjs';
+import {listBrands,applyBrandToProject} from './brands.mjs';
+import {draftScenesForProject} from './draft_scenes.mjs';
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const args=process.argv.slice(2),command=args.shift() ?? 'help';
+const read=(file)=>JSON.parse(fs.readFileSync(file,'utf8'));
+const write=(file,obj)=>fs.writeFileSync(file,JSON.stringify(obj,null,2)+'\n');
+const run=(bin,params,cwd=root)=>{
+ const r=spawnSync(bin,params,{cwd,stdio:'inherit'});
+ if(r.error) throw r.error;
+ if(r.status!==0) throw new Error(`${bin} terminou com código ${r.status}.`);
+};
+const capture=(bin,params)=>{
+ const r=spawnSync(bin,params,{encoding:'utf8',maxBuffer:8*1024*1024});
+ if(r.error) throw r.error;
+ if(r.status!==0) throw new Error(r.stderr.trim()||`${bin} falhou.`);
+ return r.stdout;
+};
+const slug=(name)=>{if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name ?? ''))throw new Error('Use um nome sem espaços, como meu-primeiro-video.');return name;};
+const project=(name='template')=>{
+ const dir=name==='template'?path.join(root,'template'):path.join(root,'videos',slug(name));
+ if(!fs.existsSync(path.join(dir,'video.json'))) throw new Error(`Projeto não encontrado: ${name}`);
+ return dir;
+};
+const hf=path.join(root,'node_modules','.bin','hyperframes');
+const rebuild=(dir,opts={})=>{
+ if(!opts.noSync){
+   const det=detectStudioEdits(dir);
+   if(det.hasEdits){
+     const synced=syncStudio(dir);
+     if(synced.changed){
+       console.log(`Sincronização automática do Studio (${det.reason}):`);
+       synced.changes.forEach(ch=>console.log(`  * ${ch}`));
+       if(synced.backupPath) console.log(`  Backup: ${synced.backupPath}`);
+     }
+   }
+ }
+ const captionsFile=path.join(dir,'legendas.json');
+ if(fs.existsSync(captionsFile)){
+   const c=read(path.join(dir,'video.json'));c.captions=read(captionsFile).captions;
+   write(path.join(dir,'video.json'),c);
+ }
+ const res=build(dir);
+ recordBuildState(dir);
+ return res;
+};
+
+try {
+ if(command==='new') {
+   const name=slug(args[0]),source=args[1] && path.resolve(args[1]);
+   if(!source||!fs.statSync(source).isFile())throw new Error('Informe o nome do vídeo e o caminho da sua gravação.');
+   const dest=path.join(root,'videos',name);
+   if(fs.existsSync(dest))throw new Error('Esse projeto já existe. Escolha outro nome para preservar os arquivos.');
+   const probe=JSON.parse(capture('ffprobe',['-v','error','-show_format','-show_streams','-of','json',source]));
+   if(!probe.streams.some(s=>s.codec_type==='video'))throw new Error('O arquivo precisa conter vídeo.');
+   let duration=Number(probe.format.duration);
+   if(!Number.isFinite(duration)||duration<=0)throw new Error('Não foi possível medir a duração da gravação.');
+   fs.cpSync(path.join(root,'template'),dest,{recursive:true,filter:p=>!p.split(path.sep).some(x=>['.hyperframes','work','exports'].includes(x))});
+   for(const d of ['work','exports'])fs.mkdirSync(path.join(dest,d),{recursive:true});
+   fs.copyFileSync(source,path.join(dest,'assets','gravacao-original'+path.extname(source).toLowerCase()));
+   const sourceVideo=probe.streams.find(s=>s.codec_type==='video');
+   const hdr=['arib-std-b67','smpte2084'].includes(sourceVideo.color_transfer);
+   if(hdr && (process.platform!=='darwin' || !capture('ffmpeg',['-hide_banner','-filters']).includes('scale_vt'))) throw new Error('Esta gravação é HDR. A importação precisa de conversão HDR para SDR compatível com as cores da prévia. O original foi preservado.');
+   const inputOptions=hdr?['-hwaccel','videotoolbox','-hwaccel_output_format','videotoolbox_vld']:[];
+   const filter=hdr?`scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709,hwdownload,format=${sourceVideo.pix_fmt.includes('10')?'p010le':'nv12'},format=yuv420p,fps=60`:'fps=60';
+   const colorOptions=hdr?['-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709']:[];
+   run('ffmpeg',['-n','-hide_banner','-loglevel','error',...inputOptions,'-i',source,'-map','0:v:0','-map','0:a?','-vf',filter,'-c:v','libx264','-preset','fast','-crf','18','-g','30','-keyint_min','30','-sc_threshold','0','-pix_fmt','yuv420p',...colorOptions,'-c:a','aac','-b:a','192k','-movflags','+faststart',path.join(dest,'assets','gravacao.mp4')]);
+   const originalDuration=duration;
+   duration=Number(JSON.parse(capture('ffprobe',['-v','error','-show_entries','format=duration','-of','json',path.join(dest,'assets','gravacao.mp4')])).format.duration);
+   const c=read(path.join(dest,'video.json'));
+   c.name=name;c.duration=duration;c.recording='assets/gravacao.mp4';c.audio=null;c.badge='SEU VÍDEO';
+   c.composition='scenes';
+   c.titleLines=['Sua próxima','explicação.'];c.subtitle='Defina as cenas a partir da sua fala.';c.blocks=[];c.captions=[];
+   c.scenes=[{type:'hook',start:0,end:Number(duration.toFixed(3)),eyebrow:'RASCUNHO',lines:[{text:'Defina as cenas',at:0.2},{text:'a partir da fala.',at:Math.min(1.0,Math.max(0.4,duration/2)),accent:true}]}];
+   c.punch={origin:'48% 42%',scale:1.09};c.punchIns=[];
+   c.captionStyle={maxWords:3,maxChars:24,fontSize:48,pause:0.3,keywords:[]};
+   c.demo=false;
+   write(path.join(dest,'video.json'),c);
+   write(path.join(dest,'legendas.json'),{reviewed:false,language:'pt-BR',captions:[]});
+   for(const file of ['transcricao-original.json','transcricao.txt']) fs.rmSync(path.join(dest,file),{force:true});
+   fs.writeFileSync(path.join(dest,'STORYBOARD.md'),`# ${name}\n\nPlano pendente da transcrição e revisão da gravação.\n`);
+   fs.writeFileSync(path.join(dest,'assets','MEDIA.md'),`# Mídia\n\nGravação recebida: assets/gravacao-original${path.extname(source).toLowerCase()}.\nCópia normalizada: assets/gravacao.mp4.\nA fala e os dados das cenas devem vir desta gravação.\n`);
+   write(path.join(dest,'plano.json'),{status:'rascunho',approved:false,duration,scenes:[],notes:'Apresentar plano de cenas para aprovação antes de implementar animações sobre a gravação.'});
+   write(path.join(dest,'source.json'),{originalFile:path.basename(source),originalDuration,duration,importedAt:new Date().toISOString(),hasAudio:probe.streams.some(s=>s.codec_type==='audio'),sourceTransfer:sourceVideo.color_transfer,hdrToSdr:hdr,normalization:`H.264, 60 fps, áudio original transcodificado uma vez${hdr?', HDR para SDR BT.709 via VideoToolbox':''}`});
+   const meta=read(path.join(dest,'meta.json'));meta.name=name;meta.id=`video-${name}`;write(path.join(dest,'meta.json'),meta);
+   fs.writeFileSync(path.join(dest,'BRIEF.md'),`---\nworkflow: general-video\nflow: automation\nstoryboard: yes\n---\n\n# ${name}\n\nGravação original preservada. Tela dividida, animações acima e gravação abaixo. Planejar com transcrição real, sem inventar conteúdo. Sem Arcads. Aprovar plano e enquadramento antes de implementar.\n`);
+   try {
+     const af=autoFrameProject(dest);
+     console.log(`Enquadramento automático (${af.detection.method}): ${af.framing.recordingFrame.width}x${af.framing.recordingFrame.height} em (${af.framing.recordingFrame.x}, ${af.framing.recordingFrame.y}), punch ${af.framing.punchOrigin}.`);
+   } catch(afErr) {
+     console.warn(`Aviso no enquadramento automático: ${afErr.message}`);
+   }
+   const restNew=args.slice(2);
+   const bIdx=restNew.indexOf('--brand');
+   const brandArg=bIdx!==-1?restNew[bIdx+1]:restNew.find(a=>a.startsWith('--brand='))?.split('=')[1];
+   if(brandArg){
+     const applied=applyBrandToProject(root,dest,brandArg);
+     console.log(`Brand Kit aplicado: ${applied.brand.name} (${applied.brand.id})`);
+   }
+   build(dest);recordBuildState(dest);console.log(`Vídeo importado em ${dest}\nPróximo passo: npm run transcribe -- ${name}`);
+ } else if(command==='transcribe') {
+   const dir=project(args[0]);const c=read(path.join(dir,'video.json'));
+   if(!c.recording)throw new Error('Este projeto não tem uma gravação real.');
+   const model=args[1] ?? 'small';
+   if(!['tiny','base','small','medium','large-v3','turbo'].includes(model))throw new Error('Modelo de Whisper desconhecido.');
+   fs.mkdirSync(path.join(dir,'work'),{recursive:true});
+   const wav=path.join(dir,'work','audio.wav');
+   run('ffmpeg',['-y','-hide_banner','-loglevel','error','-i',path.join(dir,c.recording),'-vn','-ac','1','-ar','16000',wav]);
+   run('whisper',[wav,'--model',model,'--language','Portuguese','--word_timestamps','True','--output_format','json','--output_dir',path.join(dir,'work'),'--fp16','False']);
+   const transcript=read(path.join(dir,'work','audio.json'));
+   write(path.join(dir,'transcricao-original.json'),transcript);
+   c.captions=groupWords(transcript,c.duration);write(path.join(dir,'video.json'),c);
+   write(path.join(dir,'legendas.json'),{reviewed:false,language:'pt-BR',captions:c.captions});
+   fs.writeFileSync(path.join(dir,'transcricao.txt'),transcript.text.trim()+'\n');
+   const dirStats=writeDirection(dir);
+   console.log('Transcrição concluída. Revise transcricao.txt, legendas.json e DIRECAO.md antes da montagem.', dirStats);
+ } else if(command==='build') {
+   const dir=project(args[0]);
+   const rest=args.slice(1);
+   const noSync=rest.includes('--no-sync');
+   const szArg=rest.find(a=>a==='--safe-zones'||a.startsWith('--safe-zones='));
+   if(szArg) process.env.HF_SAFE_ZONES=szArg.includes('=')?szArg.split('=')[1]:'all';
+   console.log(rebuild(dir,{noSync}));
+ } else if(command==='sync') {
+   const dir=project(args[0]);
+   const dryRun=args.slice(1).includes('--dry-run');
+   const res=syncStudio(dir,{dryRun});
+   if(!res.changed){
+     console.log(`Nenhuma alteração pendente do Studio para transferir (${res.detectionReason}).`);
+   } else {
+     console.log(`${dryRun?'Prévia de sincronização (--dry-run)':'Sincronização do Studio concluída'}:`);
+     res.changes.forEach(ch=>console.log(`  * ${ch}`));
+     if(res.backupPath) console.log(`Backup salvo em: ${res.backupPath}`);
+   }
+ } else if(command==='draft-scenes') {
+   const dir=project(args[0]);
+   const dryRun=args.slice(1).includes('--dry-run');
+   const res=draftScenesForProject(dir,{dryRun});
+   console.log(`${dryRun?'Prévia de rascunho (--dry-run)':'Rascunho de cenas gerado'} em ${args[0]}: ${res.sceneCount} cenas (${res.uniqueTypes.join(', ')}), ${res.punchIns} punch-ins, ${res.keywords} palavras-chave.`);
+   if(res.backupPath) console.log(`  Backup salvo em: ${res.backupPath}`);
+   if(!dryRun) console.log(`  Rode: npm run build -- ${args[0]} && npm run qa:rhythm -- ${args[0]}`);
+ } else if(command==='brand-list') {
+   const all=listBrands(root);
+   if(!all.length) console.log('Nenhum Brand Kit encontrado em brands/.');
+   else {
+     console.log(`Brand Kits disponíveis (${all.length}):`);
+     all.forEach(b=>console.log(`  * ${b.id.padEnd(16)} ${b.name} | fundo ${b.theme.background}, destaque ${b.theme.accent}, áudio ${b.audioPreset}`));
+   }
+ } else if(command==='brand-apply') {
+   const dir=project(args[0]);
+   const brandId=args[1];
+   if(!brandId) throw new Error('Informe o projeto e o Brand Kit: npm run brand:apply -- <projeto> <brand>');
+   const dryRun=args.slice(2).includes('--dry-run');
+   const res=applyBrandToProject(root,dir,brandId,{dryRun});
+   console.log(`${dryRun?'Prévia de Brand Kit (--dry-run)':'Brand Kit aplicado'}: ${res.brand.name} (${res.brand.id}) em ${res.project}`);
+   console.log(`  Tema: fundo ${res.brand.theme.background}, texto ${res.brand.theme.foreground}, destaque ${res.brand.theme.accent}, secundário ${res.brand.theme.secondary}`);
+   if(!dryRun) console.log(`  Rode: npm run build -- ${args[0]}`);
+ } else if(command==='media-prep') {
+   const dir=project(args[0]);
+   const srcFile=args[1];
+   if(!srcFile) throw new Error('Informe o projeto e o caminho do vídeo: npm run media:prep -- <projeto> <arquivo> [--name nome] [--fps 30] [--keep-audio]');
+   const rest=args.slice(2);
+   const getFlag=(flag)=>{const idx=rest.indexOf(flag);return idx!==-1?rest[idx+1]:undefined;};
+   const res=prepProjectMedia(dir,srcFile,{
+     name:getFlag('--name'),
+     fps:Number(getFlag('--fps') ?? 30),
+     gop:Number(getFlag('--gop') ?? 15),
+     subdir:getFlag('--subdir') ?? 'broll',
+     keepAudio:rest.includes('--keep-audio'),
+   });
+   console.log(`Mídia preparada para render determinístico: ${res.relativePath}`);
+   console.log(`  ${res.width}x${res.height} · ${res.fps} fps · ${res.duration}s · GOP ${res.gop} (maior intervalo keyframe: ${res.maxKeyframeGapSec ?? 'n/d'}s)`);
+ } else if(command==='frame-auto') {
+   const dir=project(args[0]);
+   const dryRun=args.slice(1).includes('--dry-run');
+   const af=autoFrameProject(dir,{dryRun});
+   console.log(`${dryRun?'Prévia de enquadramento (--dry-run)':'Enquadramento automático aplicado'} (${af.detection.method}, rosto ${af.detection.detected?'detectado':'por fallback'}):`);
+   console.log(`  Vídeo: ${af.sourceVideo.width}x${af.sourceVideo.height} (${af.sourceVideo.duration}s)`);
+   console.log(`  recordingFrame: ${af.framing.recordingFrame.width}x${af.framing.recordingFrame.height}, x=${af.framing.recordingFrame.x}, y=${af.framing.recordingFrame.y} (zoom ${af.framing.zoomFactor}x)`);
+   console.log(`  punch.origin: ${af.framing.punchOrigin}`);
+   if(!dryRun) console.log(`  safe-zones.json salvo. Rode: npm run build -- ${args[0]}`);
+ } else if(['preview','check','render','snapshot','stop'].includes(command)) {
+   const dir=project(args[0]);
+   const rawMore=args.slice(1);
+   const szArg=rawMore.find(a=>a==='--safe-zones'||a.startsWith('--safe-zones='));
+   const more=rawMore.filter(a=>a!==szArg);
+   // Preview/check/render must keep edits saved by the person in Studio.
+   if(command==='preview' && szArg){
+     process.env.HF_SAFE_ZONES=szArg.includes('=')?szArg.split('=')[1]:'all';
+     rebuild(dir);
+   } else if(command==='render'){
+     const idxPath=path.join(dir,'index.html');
+     if(!fs.existsSync(idxPath) || fs.readFileSync(idxPath,'utf8').includes('id="safe-zone-guide"')){
+       process.env.HF_SAFE_ZONES='off';
+       rebuild(dir);
+     }
+   } else if(command!=='stop' && !fs.existsSync(path.join(dir,'index.html'))) {
+     rebuild(dir);
+   }
+   if(command==='preview'){
+     const hasPort=more.some(a=>a==='--port'||a.startsWith('--port='));
+     run(hf,['preview','--background',...(hasPort?[]:['--port','4567']),...more],dir);
+   }
+   if(command==='stop')run(hf,['preview','--stop'],dir);
+   if(command==='check'){
+     const checkArgs=['check','--snapshots',...more];
+     const c=read(path.join(dir,'video.json'));
+     const dur=Number(c.duration ?? 0);
+     const hasScope=more.some(a=>a==='--range'||a.startsWith('--range=')||a==='--at'||a.startsWith('--at='));
+     if(!hasScope && c.recording && dur>30){
+       let pts=[];
+       const rf=path.join(dir,'ritmo.json');
+       if(fs.existsSync(rf)){
+         const sc=(read(rf).scenes ?? []).map(s=>Number(((s.start+s.end)/2).toFixed(2))).filter(t=>t>0.5 && t<dur-0.5);
+         if(sc.length<=9) pts=sc;
+         else for(let k=0;k<9;k++) pts.push(sc[Math.round(k*(sc.length-1)/8)]);
+       }
+       if(!pts.length) for(let k=0;k<9;k++) pts.push(Number((1.2+k*(dur-2.4)/8).toFixed(2)));
+       checkArgs.push('--range',`0,${dur}`,'--at',pts.join(','));
+     }
+     run(hf,checkArgs,dir);
+     const r=analyzeRhythm(dir);
+     console.log(`QA de ritmo (${r.pass?'APROVADO':'ATENÇÃO'}): ${r.visualBeats} eventos (${r.beatsPerMin}/min), 1ª mudança ${r.firstChangeSec}s, maior janela ${r.maxGap.span}s, ${r.sceneCount} cenas (${r.uniqueSceneTypes.length} tipos).`);
+     if(r.warnings.length) r.warnings.forEach(w=>console.log(`  ! ${w}`));
+   }
+   if(command==='snapshot')run(hf,['snapshot',...more],dir);
+   if(command==='render') {
+     fs.mkdirSync(path.join(dir,'exports'),{recursive:true});
+     const out=path.join(dir,'exports',`video-${new Date().toISOString().replace(/[:.]/g,'-')}.mp4`);
+     run(hf,['render','--fps','60','--quality','delivery','--output',out,...more],dir);
+   }
+ } else if(command==='direction') {
+   const dir=project(args[0]);
+   const res=writeDirection(dir);
+   console.log(`Direção gerada em ${path.join(dir,'DIRECAO.md')}:`, res);
+ } else if(command==='qa-rhythm') {
+   const dir=project(args[0]);
+   const r=analyzeRhythm(dir);
+   console.log(`QA de ritmo (${r.pass?'APROVADO':'ATENÇÃO'}): ${r.visualBeats} eventos (${r.beatsPerMin}/min), 1ª mudança ${r.firstChangeSec}s, maior janela ${r.maxGap.span}s, ${r.sceneCount} cenas (${r.uniqueSceneTypes.length} tipos).`);
+   if(r.warnings.length) r.warnings.forEach(w=>console.log(`  ! ${w}`));
+ } else if(command==='audio-master') {
+   const name=args[0];
+   const dir=project(name);
+   const c=read(path.join(dir,'video.json'));
+   if(!c.recording) throw new Error('Este projeto não tem gravação para masterizar o áudio.');
+   const rest=args.slice(1);
+   const noSfx=rest.includes('--no-sfx');
+   const noVoiceFx=rest.includes('--no-voice-fx');
+   const presetIdx=rest.indexOf('--preset');
+   const presetArg=presetIdx!==-1?rest[presetIdx+1]:(rest.find(a=>a.startsWith('--preset='))?.split('=')[1] ?? c.audioPreset ?? 'editorial');
+   const skipVals=new Set(presetIdx!==-1?[rest[presetIdx+1]]:[]);
+   const bgmArg=rest.find(a=>!a.startsWith('--') && !skipVals.has(a));
+   fs.mkdirSync(path.join(dir,'work'),{recursive:true});
+   const voiceWav=path.join(dir,'work','voice-for-mix.wav');
+   run('ffmpeg',['-y','-hide_banner','-loglevel','error','-i',path.join(dir,c.recording),'-vn','-ac','2','-ar','48000',voiceWav]);
+   const outMaster=path.join(dir,'assets','audio-master.m4a');
+   const qaOut=path.join(dir,'audio-qa.json');
+   const pyArgs=[path.join(root,'scripts','audio_pipeline.py'),'--voice',voiceWav,'--output',outMaster,'--preset',presetArg,'--qa-out',qaOut];
+   if(noVoiceFx) pyArgs.push('--no-voice-fx');
+   if(bgmArg) pyArgs.push('--bgm',path.resolve(bgmArg));
+   const cuesFile=path.join(dir,'sfx-cues.json');
+   if(!noSfx && fs.existsSync(cuesFile)) pyArgs.push('--cues',cuesFile);
+   run('python3',pyArgs,root);
+   c.audio='assets/audio-master.m4a';
+   write(path.join(dir,'video.json'),c);
+   console.log(`Áudio masterizado (preset ${presetArg}) vinculado em video.json (assets/audio-master.m4a) e QA salvo em audio-qa.json. Rode: npm run build -- ${name}`);
+ } else if(command==='trim-silence') {
+   const name=args[0];
+   const dir=project(name);
+   const c=read(path.join(dir,'video.json'));
+   if(!c.recording) throw new Error('Este projeto não tem gravação para cortar silêncios.');
+   fs.mkdirSync(path.join(dir,'work'),{recursive:true});
+   const recPath=path.join(dir,c.recording);
+   const cutPath=path.join(dir,'work','gravacao-cut.mp4');
+   run('python3',[path.join(root,'scripts','cut_silence.py'),recPath,'--output',cutPath,...args.slice(1)],root);
+   const newDur=Number(JSON.parse(capture('ffprobe',['-v','error','-show_entries','format=duration','-of','json',cutPath])).format.duration);
+   fs.copyFileSync(cutPath,recPath);
+   c.duration=newDur;
+   write(path.join(dir,'video.json'),c);
+   console.log(`Silêncios removidos (nova duração: ${newDur.toFixed(2)}s). Original preservado em assets/gravacao-original.*. Rode: npm run transcribe -- ${name}`);
+ } else if(command==='export-zip') {
+   const targetName=args[0] ?? 'template';
+   const dir=project(targetName);
+   if(!fs.existsSync(path.join(dir,'index.html'))) rebuild(dir);
+   fs.mkdirSync(path.join(dir,'exports'),{recursive:true});
+   const zipName=`${targetName==='template'?'template':slug(targetName)}-openmotion.zip`;
+   const zipOut=path.join(dir,'exports',zipName);
+   fs.rmSync(zipOut,{force:true});
+   const include=['index.html','compositions','assets','hyperframes.json','meta.json'].filter(item=>fs.existsSync(path.join(dir,item)));
+   if(!include.includes('index.html')) throw new Error('index.html ausente para empacotar.');
+   run('zip',['-r','-q',zipOut,...include,'-x','*.DS_Store','*/.DS_Store'],dir);
+   console.log(`Pacote OpenMotion/HyperFrames exportado: ${zipOut}`);
+ } else if(command==='doctor') {
+   const rep=runDoctor(root,{json:args.includes('--json')});
+   if(!rep.ok) process.exitCode=1;
+ } else console.log('Comandos: new <nome> <gravação> | frame-auto <nome> [--dry-run] | media-prep <nome> <video> [--name n] | sync <nome> [--dry-run] | trim-silence <nome> | transcribe <nome> [modelo] | direction <nome> | build [nome] [--no-sync] [--safe-zones] | audio-master <nome> [trilha] | preview [nome] [--safe-zones] | check [nome] | qa-rhythm [nome] | render [nome] | export-zip [nome] | stop [nome] | doctor. Sem nome, usa template.');
+} catch(e) { console.error(`Não foi possível concluir: ${e.message}`);process.exitCode=1; }

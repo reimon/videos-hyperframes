@@ -1,0 +1,11 @@
+{
+  "id": "rea-editorial-motion-v2",
+  "reference_video": "REA aprovado em 15/10/2026",
+  "theme": {"background": "#080c12", "foreground": "#f3f6fc", "accent": "#76dcef", "secondary": "#8ee1ba", "cover_emphasis": "#ffd500"},
+  "fonts": ["Manrope", "JetBrains Mono"],
+  "format": {"width": 1080, "height": 1920, "fps": 60},
+  "portrait": {"content_left": 84, "content_right": 156, "masthead_top": 142, "heading_top": 266, "caption_top": 1480, "caption_font_size": 46, "caption_max_words": 5, "caption_max_characters": 42},
+  "motion": ["per-word-rise", "spoken-keyword-emphasis", "progressive-diagram", "card-focus", "bounded-media-motion", "contextual-counters"],
+  "image_fit": "contain",
+  "rules": ["Reorganizar vertical e horizontal independentemente.", "Registrar fontes e créditos.", "Não herdar assunto, duração nem tempos do REA.", "Verificar todos os momentos visuais e as legendas antes da aprovação."]
+}

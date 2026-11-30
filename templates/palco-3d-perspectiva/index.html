@@ -1,0 +1,981 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1920,height=1080">
+  <title>Kaiketsu Mentoria | Pista 3D em Perspectiva (Opção 2 - Maestros 4:36-4:42)</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./assets/vendor/three.module.js",
+      "three/addons/": "./assets/vendor/"
+    }
+  }
+  </script>
+  <script src="./assets/vendor/gsap.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body, html {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #04060a;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    #root {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #04060a;
+    }
+    /* Video element kept in DOM with low opacity so HyperFrames extracts img.__render_frame__ */
+    #avatarVideo {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 320px;
+      height: 180px;
+      opacity: 0.005;
+      z-index: 0;
+      pointer-events: none;
+    }
+    #canvas3d {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      z-index: 2;
+    }
+
+    /* FULLSCREEN OPENING KINETIC OVERLAY (0s - 3.4s) */
+    .opening-banner {
+      position: absolute;
+      top: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 8;
+      text-align: center;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+    .opening-kicker {
+      display: inline-block;
+      padding: 8px 24px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.22);
+      border: 1px solid rgba(251, 191, 36, 0.65);
+      color: #fde68a;
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      backdrop-filter: blur(10px);
+      margin-bottom: 12px;
+    }
+    .opening-headline {
+      font-size: 74px;
+      font-weight: 900;
+      letter-spacing: -1.5px;
+      line-height: 1.02;
+      color: #ffffff;
+      text-transform: uppercase;
+      text-shadow: 0 12px 40px rgba(0, 0, 0, 0.85), 0 0 30px rgba(245, 158, 11, 0.35);
+    }
+    .opening-headline span {
+      color: #fbbf24;
+    }
+
+    /* HUD 2D OVERLAY (MAESTROS DA IA STYLE) */
+    .hud-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Top Left: Breadcrumb */
+    .hud-breadcrumb {
+      position: absolute;
+      top: 36px;
+      left: 54px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      color: #cbd5e1;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+    }
+    .hud-breadcrumb .code-accent {
+      color: #fbbf24;
+    }
+
+    /* Top Right: Progress Tracker */
+    .hud-tracker {
+      position: absolute;
+      top: 36px;
+      right: 54px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #cbd5e1;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+    }
+    .tracker-bars {
+      display: flex;
+      gap: 5px;
+    }
+    .tracker-bar {
+      width: 10px;
+      height: 16px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.2);
+    }
+    .tracker-bar.active {
+      background: #f59e0b;
+      box-shadow: 0 0 10px #f59e0b;
+    }
+
+    /* Bottom Left: Tech Pill */
+    .hud-tech-pill {
+      position: absolute;
+      bottom: 42px;
+      left: 54px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 22px;
+      background: rgba(10, 14, 23, 0.92);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 9999px;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      color: #f1f5f9;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .hud-tech-pill .dot-pulse {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #f59e0b;
+      box-shadow: 0 0 10px #f59e0b;
+    }
+
+    /* 3D CALLOUT PILLS IN PERSPECTIVE (STYLE EXACTLY MATCHING 4:36-4:42) */
+    .callout-bubble {
+      position: absolute;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 28px;
+      background: rgba(10, 15, 28, 0.94);
+      border: 2px solid #fbbf24;
+      border-radius: 9999px;
+      font-size: 26px;
+      font-weight: 900;
+      letter-spacing: 3px;
+      color: #ffffff;
+      box-shadow: 0 0 35px rgba(251, 191, 36, 0.45);
+      opacity: 0;
+      transform: scale(0.85);
+      transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+      pointer-events: none;
+    }
+    .callout-bubble .glow-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #fbbf24;
+      box-shadow: 0 0 14px #fbbf24;
+    }
+
+    /* Position for Callout 1 (Perspectiva / 30 Dias) */
+    #calloutPerspectiva {
+      top: 160px;
+      left: 56%;
+      transform: translateX(-50%) scale(0.85);
+    }
+    /* Position for Callout 2 (Plano de Ação / Sombra) */
+    #calloutPlano {
+      bottom: 240px;
+      left: 220px;
+      transform: scale(0.85);
+    }
+    /* Position for Callout 3 (Câmera / Próximo Crachá) */
+    #calloutCamera {
+      bottom: 180px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.85);
+    }
+
+    /* Live Playing Badge on Avatar Card */
+    .avatar-live-badge {
+      position: absolute;
+      top: 245px;
+      left: 175px;
+      opacity: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 18px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1.5px solid #fbbf24;
+      border-radius: 999px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      color: #fde68a;
+      box-shadow: 0 0 22px rgba(251, 191, 36, 0.35);
+    }
+    .avatar-live-badge .live-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 10px #ef4444;
+    }
+
+    /* Bottom Subtitles Box */
+    .hud-captions {
+      position: absolute;
+      bottom: 36px;
+      left: 54%;
+      transform: translateX(-50%);
+      width: 1020px;
+      text-align: center;
+      background: rgba(4, 7, 14, 0.86);
+      backdrop-filter: blur(16px);
+      padding: 15px 34px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 31px;
+      font-weight: 800;
+      line-height: 1.32;
+      color: #ffffff;
+      box-shadow: 0 14px 35px rgba(0,0,0,0.65);
+    }
+    .hud-captions .active-word {
+      color: #fbbf24;
+      text-shadow: 0 0 18px rgba(251, 191, 36, 0.65);
+    }
+    .hud-captions .gold-word {
+      color: #f59e0b;
+      text-shadow: 0 0 18px rgba(245, 158, 11, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <div id="root" class="stage" data-composition-id="maestros3d_v2" data-fps="60" data-width="1920" data-height="1080" data-duration="13.78">
+    <!-- Video Element kept visible to HyperFrames frame extractor -->
+    <video id="avatarVideo" src="assets/avatar_16x9.mp4" autoplay muted playsinline preload="auto"></video>
+
+    <!-- Canvas WebGL Three.js -->
+    <canvas id="canvas3d"></canvas>
+
+    <!-- Opening Fullscreen Title Banner -->
+    <div class="opening-banner" id="openingBanner">
+      <div class="opening-kicker">MENTORIA KAIKETSU · PISTA 3D</div>
+      <div class="opening-headline" id="openingHeadline">PARE DE DUVIDAR DO <span>SEU POTENCIAL</span></div>
+    </div>
+
+    <!-- Camada HUD 2D -->
+    <div class="hud-layer">
+      <div class="hud-breadcrumb">
+        <span class="code-accent" id="hudNumber">05</span>
+        <span id="hudSection">MATERIAL DE FORA · PISTA EM PERSPECTIVA</span>
+      </div>
+
+      <div class="hud-tracker">
+        <span>TERMOS</span>
+        <div class="tracker-bars" id="trackerBars">
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar"></div>
+        </div>
+        <span style="color:#fbbf24;" id="trackerCount">11/12</span>
+      </div>
+
+      <div class="avatar-live-badge" id="avatarLiveBadge">
+        <div class="live-dot"></div>
+        <span>AVATAR AO VIVO NO ESPAÇO 3D</span>
+      </div>
+
+      <!-- Callout 1 (Perspectiva / 30 Dias) -->
+      <div class="callout-bubble" id="calloutPerspectiva">
+        <div class="glow-dot"></div>
+        <span>PERSPECTIVA · D30 CLAREZA</span>
+      </div>
+
+      <!-- Callout 2 (Sombra / Plano de Ação) -->
+      <div class="callout-bubble" id="calloutPlano">
+        <div class="glow-dot"></div>
+        <span>SOMBRA · PLANO DE AÇÃO</span>
+      </div>
+
+      <!-- Callout 3 (Câmera / Próximo Crachá) -->
+      <div class="callout-bubble" id="calloutCamera">
+        <div class="glow-dot"></div>
+        <span>CÂMERA · PRÓXIMO CRACHÁ</span>
+      </div>
+
+      <div class="hud-tech-pill" id="techPill">
+        <div class="dot-pulse"></div>
+        <span id="techPillText">FEITO COM THREE.JS · PRINTS E VÍDEOS NO ESPAÇO</span>
+      </div>
+
+      <div class="hud-captions">
+        <span id="captionText">Pare de <span class="active-word">duvidar do seu potencial.</span> Comece a construir a carreira que você merece.</span>
+      </div>
+    </div>
+
+    <!-- Áudio Final Masterizado -->
+    <audio src="audio/final_mastered_audio.aac" autoplay></audio>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { Reflector } from 'three/addons/Reflector.js';
+
+    // ============================================================================
+    // 1. CONFIGURAÇÃO THREE.JS & ILUMINAÇÃO DE PALCO (ESTILO MAESTROS 4:36-4:42)
+    // ============================================================================
+    const canvas = document.getElementById('canvas3d');
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance'
+    });
+    renderer.setSize(1920, 1080);
+    renderer.setPixelRatio(1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x04060a);
+    scene.fog = new THREE.FogExp2(0x04060a, 0.026);
+
+    // Initial fullscreen camera framing (Z = 2.967, FOV = 40°)
+    const camera = new THREE.PerspectiveCamera(40, 1920 / 1080, 0.1, 100);
+    const FULLSCREEN_CAM_Z = 2.967;
+    const AVATAR_INITIAL_Y = 1.45;
+    camera.position.set(0, AVATAR_INITIAL_Y, FULLSCREEN_CAM_Z);
+
+    // Scene Lights
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
+    scene.add(ambientLight);
+
+    const keySpot = new THREE.SpotLight(0xffffff, 3.2);
+    keySpot.position.set(0, 12, 5);
+    keySpot.angle = Math.PI / 3;
+    keySpot.penumbra = 0.9;
+    scene.add(keySpot);
+
+    const goldPointLight = new THREE.PointLight(0xf59e0b, 3.2, 18);
+    goldPointLight.position.set(0, 4.5, -2);
+    scene.add(goldPointLight);
+
+    // ============================================================================
+    // 2. PISO ESPELHADO COM LINHAS DE PERSPECTIVA DOURADAS (RUNWAY)
+    // ============================================================================
+    const floorGeometry = new THREE.PlaneGeometry(50, 50);
+    const groundMirror = new Reflector(floorGeometry, {
+      clipBias: 0.003,
+      textureWidth: 1920,
+      textureHeight: 1080,
+      color: 0x141a26
+    });
+    groundMirror.rotation.x = -Math.PI / 2;
+    groundMirror.position.y = 0;
+    scene.add(groundMirror);
+
+    // Golden Runway Lines on Floor (Matching Reference 4:39-4:42 exact perspective!)
+    // Lines converge from near camera toward the vanishing point at (0, 0, -8.5)
+    const runwayLinesGroup = new THREE.Group();
+    const vanishingPoint = new THREE.Vector3(0, 0.008, -8.5);
+
+    // 5 Perspective lines: center, mid-left, far-left, mid-right, far-right
+    const lineXStarts = [-4.6, -1.8, 0.0, 1.8, 4.6];
+    lineXStarts.forEach((startX, idx) => {
+      const pts = [
+        new THREE.Vector3(startX, 0.008, 4.0),
+        vanishingPoint.clone()
+      ];
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const isCenter = idx === 2;
+      const mat = new THREE.LineBasicMaterial({
+        color: isCenter ? 0xfbbf24 : 0xf59e0b,
+        transparent: true,
+        opacity: 0.0,
+        linewidth: isCenter ? 3 : 2
+      });
+      const line = new THREE.Line(geo, mat);
+      runwayLinesGroup.add(line);
+    });
+    scene.add(runwayLinesGroup);
+
+    // ============================================================================
+    // 3. AVATAR LIVE VIDEO CANVAS TEXTURE (PLAY CONTÍNUO EM FULLSCREEN E NA PISTA)
+    // ============================================================================
+    const avatarVideo = document.getElementById('avatarVideo');
+    avatarVideo.play().catch(() => {});
+
+    const avatarCanvas = document.createElement('canvas');
+    avatarCanvas.width = 1920;
+    avatarCanvas.height = 1080;
+    const avatarCtx = avatarCanvas.getContext('2d');
+
+    const avatarTexture = new THREE.CanvasTexture(avatarCanvas);
+    avatarTexture.colorSpace = THREE.SRGBColorSpace;
+    avatarTexture.minFilter = THREE.LinearFilter;
+    avatarTexture.magFilter = THREE.LinearFilter;
+
+    const state = {
+      chromeAlpha: 0.0,
+      runwayLinesAlpha: 0.0,
+      currentTime: 0.0
+    };
+
+    function updateAvatarCanvasTexture() {
+      const proxyImg = document.querySelector('img.__render_frame__') || avatarVideo.nextElementSibling;
+      const frameSource = (proxyImg && proxyImg.tagName === 'IMG' && proxyImg.complete && proxyImg.naturalWidth > 0)
+        ? proxyImg
+        : avatarVideo;
+
+      avatarCtx.clearRect(0, 0, 1920, 1080);
+      try {
+        avatarCtx.drawImage(frameSource, 0, 0, 1920, 1080);
+      } catch (e) {
+        avatarCtx.fillStyle = '#0f172a';
+        avatarCtx.fillRect(0, 0, 1920, 1080);
+      }
+
+      // Overlay macOS browser bar & live audio waveform when in 3D runway mode
+      if (state.chromeAlpha > 0.01) {
+        avatarCtx.save();
+        avatarCtx.globalAlpha = state.chromeAlpha;
+
+        avatarCtx.fillStyle = '#0f172a';
+        avatarCtx.fillRect(0, 0, 1920, 68);
+
+        // macOS dots
+        avatarCtx.fillStyle = '#ef4444'; avatarCtx.beginPath(); avatarCtx.arc(42, 34, 11, 0, Math.PI * 2); avatarCtx.fill();
+        avatarCtx.fillStyle = '#eab308'; avatarCtx.beginPath(); avatarCtx.arc(76, 34, 11, 0, Math.PI * 2); avatarCtx.fill();
+        avatarCtx.fillStyle = '#22c55e'; avatarCtx.beginPath(); avatarCtx.arc(110, 34, 11, 0, Math.PI * 2); avatarCtx.fill();
+
+        // URL bar
+        avatarCtx.fillStyle = '#1e293b';
+        avatarCtx.fillRect(160, 12, 920, 44);
+        avatarCtx.fillStyle = '#fbbf24';
+        avatarCtx.font = 'bold 24px ui-monospace, monospace';
+        avatarCtx.fillText('▶ AO VIVO · reimon-avatar.mp4 · Mentoria Kaiketsu', 185, 42);
+
+        // Waveform on bottom
+        avatarCtx.fillStyle = 'rgba(10, 15, 28, 0.85)';
+        avatarCtx.fillRect(0, 980, 1920, 100);
+
+        avatarCtx.strokeStyle = '#fbbf24';
+        avatarCtx.lineWidth = 5;
+        avatarCtx.beginPath();
+        const t = state.currentTime * 14.0;
+        for (let x = 80; x <= 1840; x += 24) {
+          const amp = 24 * Math.sin(x * 0.02 + t) * Math.cos(x * 0.007 - t * 0.7);
+          const y = 1030 + amp;
+          if (x === 80) avatarCtx.moveTo(x, y);
+          else avatarCtx.lineTo(x, y);
+        }
+        avatarCtx.stroke();
+
+        avatarCtx.strokeStyle = '#fbbf24';
+        avatarCtx.lineWidth = 10;
+        avatarCtx.strokeRect(5, 5, 1910, 1070);
+
+        avatarCtx.restore();
+      }
+
+      avatarTexture.needsUpdate = true;
+    }
+
+    const screenGeo = new THREE.PlaneGeometry(3.84, 2.16);
+    const avatarMat = new THREE.MeshBasicMaterial({
+      map: avatarTexture,
+      side: THREE.DoubleSide
+    });
+    const avatarMesh = new THREE.Mesh(screenGeo, avatarMat);
+    avatarMesh.position.set(0, AVATAR_INITIAL_Y, 0);
+    scene.add(avatarMesh);
+
+    // ============================================================================
+    // 4. AS 9 TELAS DA PISTA EM PERSPECTIVA (RUNWAY / V-FORMATION 4:36-4:42)
+    // ============================================================================
+    function createBrowserCardTexture(imgPath, urlText, badgeText, accentColor) {
+      const cv = document.createElement('canvas');
+      cv.width = 1920;
+      cv.height = 1160;
+      const ctx = cv.getContext('2d');
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+
+      function draw(img) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, 1920, 1160);
+
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, 1920, 80);
+
+        ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(42, 40, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#eab308'; ctx.beginPath(); ctx.arc(76, 40, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.arc(110, 40, 11, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = '#030712';
+        ctx.fillRect(160, 16, 1100, 48);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 23px ui-monospace, monospace';
+        ctx.fillText(`🔒 ${urlText}`, 185, 48);
+
+        ctx.fillStyle = accentColor;
+        ctx.fillRect(1300, 16, 580, 48);
+        ctx.fillStyle = '#030712';
+        ctx.font = '900 23px -apple-system, sans-serif';
+        ctx.fillText(badgeText, 1325, 48);
+
+        if (img) {
+          ctx.drawImage(img, 0, 80, 1920, 1080);
+        }
+
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 8;
+        ctx.strokeRect(4, 4, 1912, 1152);
+
+        tex.needsUpdate = true;
+        renderer.render(scene, camera);
+      }
+
+      draw(null);
+      const img = new Image();
+      img.onload = () => draw(img);
+      img.src = imgPath;
+      return tex;
+    }
+
+    // 8 Additional Screens arranged along the two perspective wings + center horizon
+    const runwayConfigs = [
+      // 0: Center Back Screen (Vanishing point screen at the horizon)
+      {
+        img: 'assets/kaiketsu_1.png',
+        url: 'kaiketsu.com.br/novo-cracha',
+        badge: 'QUAL VAI SER O SEU PRÓXIMO CRACHÁ?',
+        accent: '#fbbf24',
+        pos: { x: 0, y: 1.65, z: -7.8 },
+        rotY: 0,
+        scale: 0.72
+      },
+      // 1: Right Wing - Front (D30 Clareza)
+      {
+        img: 'assets/kaiketsu_3.png',
+        url: 'kaiketsu.com.br/novo-cracha#d30-clareza',
+        badge: 'EM 30 DIAS: DIREÇÃO E CLAREZA',
+        accent: '#f59e0b',
+        pos: { x: 3.2, y: 1.25, z: 0.4 },
+        rotY: -0.32,
+        scale: 0.72
+      },
+      // 2: Right Wing - Mid Front (Método Kaiketsu)
+      {
+        img: 'assets/kaiketsu_4.png',
+        url: 'kaiketsu.com.br/novo-cracha#metodo',
+        badge: 'MÉTODO KAIKETSU · 4 PASSOS',
+        accent: '#38bdf8',
+        pos: { x: 2.5, y: 1.35, z: -2.0 },
+        rotY: -0.28,
+        scale: 0.68
+      },
+      // 3: Right Wing - Mid Back (Plano IDP)
+      {
+        img: 'assets/kaiketsu_5.png',
+        url: 'kaiketsu.com.br/novo-cracha#plano-idp',
+        badge: 'PLANO DE AÇÃO PERSONALIZADO',
+        accent: '#10b981',
+        pos: { x: 1.85, y: 1.48, z: -4.2 },
+        rotY: -0.22,
+        scale: 0.64
+      },
+      // 4: Right Wing - Far Back
+      {
+        img: 'assets/kaiketsu_2.png',
+        url: 'kaiketsu.com.br/novo-cracha#dados-mercado',
+        badge: 'DADOS REAIS · 47% QUEREM MUDAR',
+        accent: '#a855f7',
+        pos: { x: 1.25, y: 1.58, z: -6.1 },
+        rotY: -0.16,
+        scale: 0.60
+      },
+      // 5: Left Wing - Mid Front (Behind Avatar)
+      {
+        img: 'assets/kaiketsu_4.png',
+        url: 'kaiketsu.com.br/novo-cracha#trilhas',
+        badge: 'TRILHA A & TRILHA B',
+        accent: '#38bdf8',
+        pos: { x: -2.5, y: 1.35, z: -2.0 },
+        rotY: 0.28,
+        scale: 0.68
+      },
+      // 6: Left Wing - Mid Back
+      {
+        img: 'assets/kaiketsu_5.png',
+        url: 'kaiketsu.com.br/novo-cracha#plataforma',
+        badge: 'POR DENTRO DA PLATAFORMA',
+        accent: '#10b981',
+        pos: { x: -1.85, y: 1.48, z: -4.2 },
+        rotY: 0.22,
+        scale: 0.64
+      },
+      // 7: Left Wing - Far Back
+      {
+        img: 'assets/kaiketsu_2.png',
+        url: 'kaiketsu.com.br/novo-cracha#garantia',
+        badge: '7 DIAS DE GARANTIA',
+        accent: '#f97316',
+        pos: { x: -1.25, y: 1.58, z: -6.1 },
+        rotY: 0.16,
+        scale: 0.60
+      }
+    ];
+
+    const cardMeshes = [];
+    const browserGeo = new THREE.PlaneGeometry(3.84, 2.32);
+
+    runwayConfigs.forEach((cfg) => {
+      const tex = createBrowserCardTexture(cfg.img, cfg.url, cfg.badge, cfg.accent);
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.0
+      });
+      const mesh = new THREE.Mesh(browserGeo, mat);
+      mesh.position.set(cfg.pos.x, cfg.pos.y, cfg.pos.z - 2.0); // Hidden behind and rises
+      mesh.rotation.y = cfg.rotY;
+      mesh.scale.setScalar(cfg.scale);
+      scene.add(mesh);
+      cardMeshes.push(mesh);
+    });
+
+    // ============================================================================
+    // 5. LINHAS 3D DE CALLOUT (MATCHING 4:36-4:42 EXACT LEADER LINES)
+    // ============================================================================
+    // Callout 1 Line (pointing to vanishing runway)
+    const pts1 = [
+      new THREE.Vector3(0.1, 0.05, -5.5),
+      new THREE.Vector3(0.5, 1.8, -3.0),
+      new THREE.Vector3(1.1, 2.5, -1.0)
+    ];
+    const lineGeo1 = new THREE.BufferGeometry().setFromPoints(pts1);
+    const lineMat1 = new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.0, linewidth: 3 });
+    const calloutLine1 = new THREE.Line(lineGeo1, lineMat1);
+    scene.add(calloutLine1);
+
+    // Callout 2 Line (pointing to floor shadow/reflection)
+    const pts2 = [
+      new THREE.Vector3(-2.8, 0.02, 0.3),
+      new THREE.Vector3(-3.2, 0.8, 1.5),
+      new THREE.Vector3(-2.4, 1.2, 2.4)
+    ];
+    const lineGeo2 = new THREE.BufferGeometry().setFromPoints(pts2);
+    const lineMat2 = new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.0, linewidth: 3 });
+    const calloutLine2 = new THREE.Line(lineGeo2, lineMat2);
+    scene.add(calloutLine2);
+
+    // Callout 3 Line (pointing to center camera focal point)
+    const pts3 = [
+      new THREE.Vector3(0.0, 0.04, 1.2),
+      new THREE.Vector3(0.0, 0.6, 2.2),
+      new THREE.Vector3(0.0, 1.0, 2.8)
+    ];
+    const lineGeo3 = new THREE.BufferGeometry().setFromPoints(pts3);
+    const lineMat3 = new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.0, linewidth: 3 });
+    const calloutLine3 = new THREE.Line(lineGeo3, lineMat3);
+    scene.add(calloutLine3);
+
+    // ============================================================================
+    // 6. COREOGRAFIA DE CÂMERA DINÂMICA (GSAP TIMELINE 0.0s -> 13.78s)
+    // ============================================================================
+    const camTarget = { x: 0, y: AVATAR_INITIAL_Y, z: 0 };
+    const tl = gsap.timeline({
+      onUpdate: () => {
+        state.currentTime = tl.time();
+        renderScene();
+      }
+    });
+
+    // --- ATO 1 (0.0s -> 3.35s): AVATAR EM TELA CHEIA (FULLSCREEN) ---
+    // "Pare de duvidar do seu potencial. Comece a construir a carreira que você merece."
+    tl.to(camera.position, {
+      z: 2.84,
+      duration: 3.3,
+      ease: 'power1.inOut'
+    }, 0);
+
+    tl.call(() => {
+      const h = document.getElementById('openingHeadline');
+      if (h) h.innerHTML = 'CONSTRUA A <span>CARREIRA QUE VOCÊ MERECE</span>';
+    }, null, 1.75);
+
+    // --- ATO 2 (3.35s -> 4.8s): ABERTURA DA PISTA EM PERSPECTIVA (PULL-BACK CINEMATOGRÁFICO) ---
+    // "Em 30 dias, ganhe clareza..."
+    // A tela do avatar ganha moldura, recua para a asa esquerda da pista (Z: 0.4, X: -3.2) CONTINUANDO EM PLAY,
+    // a câmera recua e sobe, acendendo as linhas douradas de fuga e revelando a pista em V!
+    tl.to('#openingBanner', { opacity: 0, duration: 0.35, ease: 'power2.out' }, 3.3);
+
+    tl.to(state, {
+      chromeAlpha: 1.0,
+      runwayLinesAlpha: 0.85,
+      duration: 1.1,
+      ease: 'power2.out'
+    }, 3.35);
+
+    // Camera pulls back to reveal the 3D perspective runway
+    tl.to(camera.position, {
+      x: 0.0,
+      y: 2.35,
+      z: 5.85,
+      duration: 1.45,
+      ease: 'power3.inOut'
+    }, 3.35)
+    .to(camTarget, {
+      x: 0.0,
+      y: 1.35,
+      z: -3.5,
+      duration: 1.45,
+      ease: 'power3.inOut'
+    }, 3.35);
+
+    // Avatar mesh glides to the prominent front-left runway position
+    tl.to(avatarMesh.position, {
+      x: -3.2,
+      y: 1.25,
+      z: 0.4,
+      duration: 1.45,
+      ease: 'power3.inOut'
+    }, 3.35)
+    .to(avatarMesh.rotation, {
+      y: 0.32,
+      duration: 1.45,
+      ease: 'power3.inOut'
+    }, 3.35)
+    .to(avatarMesh.scale, {
+      x: 0.72,
+      y: 0.72,
+      z: 0.72,
+      duration: 1.45,
+      ease: 'power3.inOut'
+    }, 3.35);
+
+    // The 8 runway cards fade in and settle into their perspective formation
+    cardMeshes.forEach((mesh, i) => {
+      const cfg = runwayConfigs[i];
+      tl.to(mesh.material, { opacity: 1.0, duration: 0.75, ease: 'power2.out' }, 3.45 + i * 0.05);
+      tl.to(mesh.position, {
+        x: cfg.pos.x,
+        y: cfg.pos.y,
+        z: cfg.pos.z,
+        duration: 1.25,
+        ease: 'back.out(1.1)'
+      }, 3.45 + i * 0.05);
+    });
+
+    // --- ATO 3 (4.8s -> 8.2s): CALLOUT "PERSPECTIVA" & FOCO NA TELA "EM 30 DIAS GANHE CLAREZA" ---
+    // "...Em 30 dias, ganhe clareza sobre seus próximos caminhos profissionais..."
+    tl.call(() => {
+      document.getElementById('hudNumber').innerText = '05';
+      document.getElementById('hudSection').innerText = 'PERSPECTIVA 3D · D30 CLAREZA PROFISSIONAL';
+      document.getElementById('trackerCount').innerText = '11/12';
+      document.getElementById('captionText').innerHTML = 'Em <span class="gold-word">30 dias, ganhe clareza</span> sobre seus próximos <span class="active-word">caminhos profissionais...</span>';
+      document.getElementById('calloutPerspectiva').style.opacity = '1';
+      document.getElementById('calloutPerspectiva').style.transform = 'translateX(-50%) scale(1)';
+      document.getElementById('avatarLiveBadge').style.opacity = '1';
+    }, null, 4.8);
+
+    tl.to(lineMat1, { opacity: 1.0, duration: 0.4 }, 5.0);
+
+    // Camera swoops forward and slightly to the right to emphasize perspective depth
+    tl.to(camera.position, {
+      x: 0.45,
+      y: 2.15,
+      z: 5.1,
+      duration: 3.3,
+      ease: 'sine.inOut'
+    }, 4.8)
+    .to(camTarget, {
+      x: 0.45,
+      y: 1.30,
+      z: -2.8,
+      duration: 3.3,
+      ease: 'sine.inOut'
+    }, 4.8);
+
+    // Front-Right Card (D30 Clareza) pops forward slightly with gold glow
+    tl.to(cardMeshes[1].position, {
+      x: 3.0,
+      y: 1.32,
+      z: 0.75,
+      duration: 1.2,
+      ease: 'power2.out'
+    }, 5.0)
+    .to(cardMeshes[1].scale, {
+      x: 0.80,
+      y: 0.80,
+      z: 0.80,
+      duration: 1.2,
+      ease: 'power2.out'
+    }, 5.0);
+
+    // --- ATO 4 (8.2s -> 11.6s): CALLOUT "SOMBRA" & SWEEPING CÂMERA PARA O PLANO DE AÇÃO ---
+    // "...e transforme suas dúvidas em um plano de ação personalizado."
+    tl.call(() => {
+      document.getElementById('calloutPerspectiva').style.opacity = '0';
+      document.getElementById('calloutPlano').style.opacity = '1';
+      document.getElementById('calloutPlano').style.transform = 'scale(1)';
+      document.getElementById('captionText').innerHTML = '...e transforme suas dúvidas em um <span class="active-word">plano de ação personalizado.</span>';
+      document.getElementById('techPillText').innerText = 'FEITO COM THREE.JS · PISTA EM PERSPECTIVA E SOMBRA';
+    }, null, 8.2);
+
+    tl.to(lineMat1, { opacity: 0.0, duration: 0.3 }, 8.1);
+    tl.to(lineMat2, { opacity: 1.0, duration: 0.4 }, 8.3);
+
+    // Sweeping camera orbit down toward mirror floor reflections (matching 4:41 of reference!)
+    tl.to(camera.position, {
+      x: -0.65,
+      y: 1.85,
+      z: 4.8,
+      duration: 3.3,
+      ease: 'power2.inOut'
+    }, 8.2)
+    .to(camTarget, {
+      x: -0.6,
+      y: 1.15,
+      z: -2.2,
+      duration: 3.3,
+      ease: 'power2.inOut'
+    }, 8.2);
+
+    // Mid-Right Card (Plano de Ação IDP - index 3) slides into hero spotlight
+    tl.to(cardMeshes[3].position, {
+      x: 1.6,
+      y: 1.35,
+      z: -0.8,
+      duration: 1.3,
+      ease: 'power3.out'
+    }, 8.3)
+    .to(cardMeshes[3].scale, {
+      x: 0.82,
+      y: 0.82,
+      z: 0.82,
+      duration: 1.3,
+      ease: 'power3.out'
+    }, 8.3);
+
+    // --- ATO 5 (11.6s -> 13.78s): CALLOUT "CÂMERA" & FECHAMENTO HERO ---
+    tl.call(() => {
+      document.getElementById('calloutPlano').style.opacity = '0';
+      document.getElementById('calloutCamera').style.opacity = '1';
+      document.getElementById('calloutCamera').style.transform = 'translateX(-50%) scale(1)';
+      document.getElementById('captionText').innerHTML = 'Acesse <span class="gold-word">kaiketsu.com.br/novo-cracha</span> · Qual vai ser o seu <span class="active-word">próximo crachá?</span>';
+    }, null, 11.6);
+
+    tl.to(lineMat2, { opacity: 0.0, duration: 0.3 }, 11.5);
+    tl.to(lineMat3, { opacity: 1.0, duration: 0.4 }, 11.7);
+
+    // Camera centers and pushes toward the runway horizon, framing the avatar and hero card
+    tl.to(camera.position, {
+      x: 0.0,
+      y: 1.95,
+      z: 4.4,
+      duration: 2.1,
+      ease: 'power2.out'
+    }, 11.6)
+    .to(camTarget, {
+      x: 0.0,
+      y: 1.25,
+      z: -3.0,
+      duration: 2.1,
+      ease: 'power2.out'
+    }, 11.6);
+
+    // Vanishing Point Screen (Qual vai ser seu próximo crachá? - index 0) surges forward
+    tl.to(cardMeshes[0].position, {
+      z: -4.8,
+      y: 1.75,
+      duration: 1.8,
+      ease: 'power2.out'
+    }, 11.6)
+    .to(cardMeshes[0].scale, {
+      x: 0.95,
+      y: 0.95,
+      z: 0.95,
+      duration: 1.8,
+      ease: 'power2.out'
+    }, 11.6);
+
+    // ============================================================================
+    // 7. RENDERIZAÇÃO SEEK-SAFE COM DETECÇÃO DE FRAMES DO HYPERFRAMES
+    // ============================================================================
+    function renderScene() {
+      updateAvatarCanvasTexture();
+      runwayLinesGroup.children.forEach((line) => {
+        line.material.opacity = state.runwayLinesAlpha;
+      });
+      camera.lookAt(camTarget.x, camTarget.y, camTarget.z);
+      renderer.render(scene, camera);
+    }
+
+    const observer = new MutationObserver(() => {
+      const proxyImg = document.querySelector('img.__render_frame__');
+      if (proxyImg && !proxyImg.__hooked) {
+        proxyImg.__hooked = true;
+        proxyImg.addEventListener('load', () => renderScene());
+      }
+      renderScene();
+    });
+    observer.observe(document.getElementById('root'), {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['src']
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      renderScene();
+    }
+    animate();
+
+    window.__timelines = { 'maestros3d_v2': tl };
+  </script>
+</body>
+</html>

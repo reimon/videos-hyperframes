@@ -1,0 +1,629 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { buildScenes } from './scenes.mjs';
+import { computeFraming, universalSafeZone, PLATFORM_SAFE_ZONES } from './auto_frame.mjs';
+import { syncStudio, detectStudioEdits, recordBuildState } from './sync_studio.mjs';
+import { analyzeRhythm } from './rhythm_qa.mjs';
+import { normalizeVideoForRender, measureMaxKeyframeGap } from './media_prep.mjs';
+import { runDoctor } from './doctor.mjs';
+import { listBrands, applyBrandToProject } from './brands.mjs';
+import { draftScenesForProject } from './draft_scenes.mjs';
+import { handleDashboardRequest } from './dashboard.mjs';
+import { saveProjectScenes, saveProjectCaptions, listProjectAssets } from './project_editor.mjs';
+import { saveUploadedAsset, listProjectMediaDetailed, listSharedLibrary } from './media_library.mjs';
+import { createJob, attachSseClient } from './job_runner.mjs';
+import { listEditorialSources, createProjectFromScript } from './create_from_script.mjs';
+
+function makeTempProject() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-studio-test-'));
+  fs.mkdirSync(path.join(dir, 'assets', 'fonts'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'assets', 'vendor'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'compositions'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'work'), { recursive: true });
+
+  // Arquivos mínimos necessários para buildScenes
+  fs.writeFileSync(path.join(dir, 'assets', 'gravacao.mp4'), 'fake-mp4');
+  fs.writeFileSync(path.join(dir, 'assets', 'fonts', 'Manrope.ttf'), 'fake-font');
+  fs.writeFileSync(path.join(dir, 'assets', 'vendor', 'gsap.min.js'), '// gsap');
+
+  const videoJson = {
+    name: 'projeto-teste',
+    duration: 12,
+    recording: 'assets/gravacao.mp4',
+    audio: null,
+    composition: 'scenes',
+    layout: {
+      topHeight: 1080,
+      fit: 'contain',
+      objectPosition: '50% 50%',
+      recordingFrame: {
+        width: 1080,
+        height: 1920,
+        x: 0,
+        y: -500,
+        units: 'pixels in the 1080x1920 canvas; relative to the lower panel',
+      },
+    },
+    punch: { origin: '50% 45%', scale: 1.08 },
+    punchIns: [{ at: 4.5, scale: 1.09, hold: 2.0 }],
+    captionStyle: { maxWords: 3, maxChars: 22, fontSize: 48, pause: 0.3, keywords: ['clareza'] },
+    captions: [
+      {
+        words: [
+          { word: 'Clareza', start: 0.5, end: 1.1 },
+          { word: 'na', start: 1.1, end: 1.3 },
+          { word: 'fala.', start: 1.3, end: 1.9 },
+        ],
+      },
+    ],
+    scenes: [
+      {
+        type: 'hook',
+        start: 0,
+        end: 5,
+        eyebrow: 'ABERTURA',
+        lines: [
+          { text: 'Primeiro ponto', at: 0.3 },
+          { text: 'com clareza.', at: 1.2, accent: true },
+        ],
+      },
+      {
+        type: 'statement',
+        start: 5,
+        end: 12,
+        eyebrow: 'IDEIA',
+        text: 'Sincronização preserva edições.',
+        at: 5.4,
+        marks: [{ text: 'preserva', at: 6.2 }],
+      },
+    ],
+  };
+
+  fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(videoJson, null, 2) + '\n');
+  return { dir, videoJson };
+}
+
+test('syncStudio detecta e transfere edições visuais do Studio para video.json com backup', () => {
+  const { dir } = makeTempProject();
+  try {
+    const c0 = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    buildScenes(dir, c0);
+    recordBuildState(dir);
+
+    assert.equal(detectStudioEdits(dir).hasEdits, false);
+
+    // Simula edição visual feita no HyperFrames Studio em index.html e compositions/upper.html
+    const idxPath = path.join(dir, 'index.html');
+    let idx = fs.readFileSync(idxPath, 'utf8');
+    idx = idx.replace(
+      'style="width:1080px;height:1920px;min-width:0;min-height:0;max-width:none;max-height:none;box-sizing:border-box;translate:0px -500px;"',
+      'data-hf-studio-box-size="true" style="--hf-studio-width: 1620px; --hf-studio-height: 2880px; width: 1620px; height: 2880px; translate: -270px -812.5px"'
+    );
+    idx = idx.replace('data-volume="1"', 'data-volume="0.82"');
+    idx = idx.replace('data-duration="12"', 'data-duration="12.5"');
+    fs.writeFileSync(idxPath, idx);
+
+    const upPath = path.join(dir, 'compositions', 'upper.html');
+    let up = fs.readFileSync(upPath, 'utf8');
+    up = up.replace(
+      'id="s2" class="scene clip" data-start="5" data-duration="7"',
+      'id="s2" class="scene clip" data-start="5.5" data-duration="7"'
+    );
+    fs.writeFileSync(upPath, up);
+
+    const det = detectStudioEdits(dir);
+    assert.equal(det.hasEdits, true);
+    assert.equal(det.hasStudioAttrs, true);
+
+    // Dry run não altera video.json
+    const dry = syncStudio(dir, { dryRun: true });
+    assert.equal(dry.changed, true);
+    assert.equal(dry.backupPath, null);
+    const unchanged = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    assert.equal(unchanged.layout.recordingFrame.width, 1080);
+
+    // Sync real atualiza video.json e gera backup
+    const res = syncStudio(dir);
+    assert.equal(res.changed, true);
+    assert.ok(res.backupPath && fs.existsSync(res.backupPath));
+
+    const updated = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    assert.equal(updated.duration, 12.5);
+    assert.equal(updated.recordingVolume, 0.82);
+    assert.equal(updated.layout.recordingFrame.width, 1620);
+    assert.equal(updated.layout.recordingFrame.height, 2880);
+    assert.equal(updated.layout.recordingFrame.x, -270);
+    assert.equal(updated.layout.recordingFrame.y, -812.5);
+    assert.equal(updated.scenes[1].start, 5.5);
+    assert.equal(updated.scenes[1].end, 12.5);
+    assert.equal(updated.scenes[1].at, 5.9);
+    assert.equal(updated.scenes[1].marks[0].at, 6.7);
+
+    // Reconstruir após sync preserva o enquadramento e volume no HTML gerado
+    updated.scenes[0].end = 5.5;
+    buildScenes(dir, updated);
+    const rebuiltIdx = fs.readFileSync(idxPath, 'utf8');
+    assert.ok(rebuiltIdx.includes('width:1620px;height:2880px'));
+    assert.ok(rebuiltIdx.includes('translate:-270px -812.5px'));
+    assert.ok(rebuiltIdx.includes('data-volume="0.82"'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('computeFraming cobre 100% do painel inferior em gravações verticais e horizontais', () => {
+  // Retrato 1440x2560 com rosto deslocado para esquerda e para baixo
+  const portrait = computeFraming({
+    srcW: 1440,
+    srcH: 2560,
+    topHeight: 1080,
+    face: { x: 0.18, yTop: 0.42, width: 0.51, height: 0.29, cx: 0.435, cy: 0.565 },
+  });
+  assert.ok(portrait.recordingFrame.width >= 1080);
+  assert.ok(portrait.recordingFrame.height >= 840);
+  assert.ok(portrait.recordingFrame.x <= 0);
+  assert.ok(portrait.recordingFrame.x + portrait.recordingFrame.width >= 1080);
+  assert.ok(portrait.recordingFrame.y <= 0);
+  assert.ok(portrait.recordingFrame.y + portrait.recordingFrame.height >= 840);
+  assert.match(portrait.punchOrigin, /^\d+% \d+%$/);
+
+  // Paisagem 1920x1080 (webcam / câmera horizontal) com rosto à direita
+  const landscape = computeFraming({
+    srcW: 1920,
+    srcH: 1080,
+    topHeight: 1080,
+    face: { x: 0.55, yTop: 0.2, width: 0.18, height: 0.3, cx: 0.64, cy: 0.35 },
+  });
+  assert.ok(landscape.recordingFrame.width >= 1080);
+  assert.ok(landscape.recordingFrame.height >= 840);
+  assert.ok(landscape.recordingFrame.x <= 0);
+  assert.ok(landscape.recordingFrame.x + landscape.recordingFrame.width >= 1080);
+  assert.ok(landscape.recordingFrame.y <= 0);
+  assert.ok(landscape.recordingFrame.y + landscape.recordingFrame.height >= 840);
+});
+
+test('safeZoneGuide aparece quando ativado e desaparece com HF_SAFE_ZONES=off', () => {
+  const { dir, videoJson } = makeTempProject();
+  const prevEnv = process.env.HF_SAFE_ZONES;
+  try {
+    process.env.HF_SAFE_ZONES = 'reels';
+    buildScenes(dir, videoJson);
+    const withGuide = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.ok(withGuide.includes('id="safe-zone-guide"'));
+    assert.ok(withGuide.includes('data-safe-zone="reels"'));
+
+    const qa = analyzeRhythm(dir);
+    assert.equal(qa.safeZoneStatus, 'ok');
+    assert.ok(qa.safeZoneNotes.some((n) => n.includes('Guia visual de zona segura ativo')));
+
+    process.env.HF_SAFE_ZONES = 'off';
+    buildScenes(dir, videoJson);
+    const cleanHtml = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.equal(cleanHtml.includes('id="safe-zone-guide"'), false);
+
+    const univ = universalSafeZone(1080, 1920);
+    assert.equal(univ.bottom, PLATFORM_SAFE_ZONES.tiktok.bottom);
+    assert.equal(univ.top, PLATFORM_SAFE_ZONES.reels.top);
+  } finally {
+    if (prevEnv === undefined) delete process.env.HF_SAFE_ZONES;
+    else process.env.HF_SAFE_ZONES = prevEnv;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('stage-3d, stage-3d-full e cutout-layer geram subcomposições seek-safe com Three.js local', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    fs.mkdirSync(path.join(dir, 'assets', 'broll'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'assets', 'print.png'), 'fake-png');
+    fs.writeFileSync(path.join(dir, 'assets', 'broll', 'clip.mp4'), 'fake-mp4');
+    fs.writeFileSync(path.join(dir, 'assets', 'broll', 'estrada.mp4'), 'fake-mp4');
+    fs.writeFileSync(path.join(dir, 'assets', 'avatar-packed.mp4'), 'fake-mp4');
+
+    videoJson.scenes = [
+      {
+        type: 'stage-3d',
+        start: 0,
+        end: 4,
+        eyebrow: 'MÉTODO',
+        title: 'Palco em perspectiva',
+        cameraPath: 'showcase',
+        cards: [
+          { src: 'assets/print.png', label: 'Diagnóstico' },
+          { src: 'assets/broll/clip.mp4', label: 'Entrevista' },
+        ],
+      },
+      {
+        type: 'cutout-layer',
+        start: 4,
+        end: 8,
+        eyebrow: 'CAMADAS',
+        src: 'assets/avatar-packed.mp4',
+        alphaFormat: 'packed',
+        bgSrc: 'assets/broll/estrada.mp4',
+        backLines: [
+          { text: 'CARREIRA', at: 0.2 },
+          { text: 'EM MOVIMENTO', at: 0.8, accent: true },
+        ],
+      },
+      {
+        type: 'stage-3d-full',
+        start: 8,
+        end: 12,
+        eyebrow: 'FECHAMENTO',
+        title: 'Tela cheia 3D',
+        cameraPath: 'orbit',
+        cards: [{ src: 'assets/print.png', label: 'Resultado' }],
+      },
+    ];
+
+    buildScenes(dir, videoJson);
+
+    // Three.js local copiado para assets/vendor/
+    assert.ok(fs.existsSync(path.join(dir, 'assets', 'vendor', 'three.module.js')));
+    assert.ok(fs.existsSync(path.join(dir, 'assets', 'vendor', 'three.core.js')));
+
+    // Subcomposições geradas com contrato seek-safe
+    const s1Html = fs.readFileSync(path.join(dir, 'compositions', 's1-3d.html'), 'utf8');
+    const s2Html = fs.readFileSync(path.join(dir, 'compositions', 's2-cutout.html'), 'utf8');
+    const s3Html = fs.readFileSync(path.join(dir, 'compositions', 's3-3d.html'), 'utf8');
+    const idxHtml = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+
+    for (const h of [s1Html, s2Html, s3Html]) {
+      assert.ok(h.includes('<template>'));
+      assert.ok(h.includes("window.addEventListener('hf-seek'"));
+      assert.ok(h.includes('function getFrameSource('));
+      assert.equal(h.includes('querySelector(`'), false);
+    }
+
+    assert.ok(s1Html.includes('id="s1-3d-v1"'));
+    assert.ok(s1Html.includes("from './assets/vendor/three.module.js'"));
+    assert.ok(s2Html.includes('id="s2-cutout-cutout-vid"'));
+    assert.ok(s2Html.includes('id="s2-cutout-bg-vid"'));
+
+    // Montagem correta no index.html (1080x1080 para stage-3d, 1080x1920 para full/cutout)
+    assert.ok(idxHtml.includes('data-composition-id="s1-3d" data-composition-src="compositions/s1-3d.html" data-start="0" data-duration="4" data-track-index="6" data-track-kind="graphics" data-width="1080" data-height="1080"'));
+    assert.ok(idxHtml.includes('data-composition-id="s2-cutout" data-composition-src="compositions/s2-cutout.html" data-start="4" data-duration="4" data-track-index="6" data-track-kind="graphics" data-width="1080" data-height="1920"'));
+    assert.ok(idxHtml.includes('data-composition-id="s3-3d" data-composition-src="compositions/s3-3d.html" data-start="8" data-duration="4" data-track-index="6" data-track-kind="graphics" data-width="1080" data-height="1920"'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('media_prep normaliza vídeo com GOP curto (<= 0.55s em 30fps) para render determinístico', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-mediaprep-'));
+  try {
+    const raw = path.join(tmpDir, 'raw.mp4');
+    const out = path.join(tmpDir, 'prepped.mp4');
+    const gen = spawnSync('ffmpeg', [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=2',
+      '-c:v', 'libx264', '-g', '250', '-pix_fmt', 'yuv420p',
+      raw,
+    ]);
+    assert.equal(gen.status, 0);
+
+    const res = normalizeVideoForRender(raw, out, { fps: 30, gop: 15 });
+    assert.equal(res.fps, 30);
+    assert.equal(res.gop, 15);
+    const gap = measureMaxKeyframeGap(out);
+    assert.ok(gap !== null && gap <= 0.55, `Esperado intervalo keyframe <= 0.55s, obtido ${gap}s`);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('audio_pipeline masteriza com preset, foley orgânico e gera audio-qa.json sem clipping', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-audiopipe-'));
+  try {
+    const voice = path.join(tmpDir, 'voice.wav');
+    const cues = path.join(tmpDir, 'cues.json');
+    const out = path.join(tmpDir, 'master.m4a');
+    const qaOut = path.join(tmpDir, 'audio-qa.json');
+    const gen = spawnSync('ffmpeg', [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2.5',
+      '-ac', '2', '-ar', '48000', voice,
+    ]);
+    assert.equal(gen.status, 0);
+
+    fs.writeFileSync(cues, JSON.stringify([
+      { time_ms: 200, sfx: 'whoosh', volume: 0.25 },
+      { time_ms: 900, sfx: 'pop', volume: 0.25 },
+      { time_ms: 1500, sfx: 'ding', volume: 0.25 },
+    ]));
+
+    const run = spawnSync('python3', [
+      path.resolve('scripts/audio_pipeline.py'),
+      '--voice', voice,
+      '--cues', cues,
+      '--preset', 'anuncio',
+      '--output', out,
+      '--qa-out', qaOut,
+    ], { encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(fs.existsSync(out));
+    assert.ok(fs.existsSync(qaOut));
+
+    const qa = JSON.parse(fs.readFileSync(qaOut, 'utf8'));
+    assert.equal(qa.preset, 'anuncio');
+    assert.equal(qa.sfx_count, 3);
+    assert.equal(qa.clipping, false);
+    assert.equal(typeof qa.integrated_lufs, 'number');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('doctor valida núcleo do estúdio sem erros críticos', () => {
+  const rep = runDoctor(path.resolve('.'), { silent: true });
+  assert.equal(rep.ok, true);
+  assert.equal(rep.errors, 0);
+  assert.ok(rep.checks.some((c) => c.name === 'Three.js (cenas 3D)' && c.status === 'ok'));
+  assert.ok(rep.checks.some((c) => c.name === 'Biblioteca SFX / Foley' && c.status === 'ok'));
+});
+
+test('Brand Kits listam marcas válidas e aplicam tema preservando cenas e keywords', () => {
+  const root = path.resolve('.');
+  const brands = listBrands(root);
+  assert.ok(brands.length >= 4);
+  assert.ok(brands.some((b) => b.id === 'kaiketsu'));
+  assert.ok(brands.some((b) => b.id === '7mova'));
+
+  const { dir } = makeTempProject();
+  try {
+    const res = applyBrandToProject(root, dir, '7mova');
+    assert.equal(res.applied, true);
+    assert.equal(res.brand.id, '7mova');
+
+    const updated = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    assert.equal(updated.brand, '7mova');
+    assert.equal(updated.badge, '7MOVA');
+    assert.equal(updated.audioPreset, 'dinamico');
+    assert.equal(updated.theme.background, '#0f172a');
+    assert.equal(updated.theme.accent, '#38bdf8');
+    assert.deepEqual(updated.captionStyle.keywords, ['clareza']);
+    assert.equal(updated.scenes.length, 2);
+
+    buildScenes(dir, updated);
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.ok(html.includes('#0f172a'));
+    assert.ok(html.includes('#38bdf8'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('draftScenesForProject gera cenas variadas aprovadas no QA de ritmo', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    videoJson.duration = 20;
+    const captions = [
+      { words: [{ word: 'Você', start: 0.2, end: 0.6 }, { word: 'trabalha', start: 0.6, end: 1.2 }, { word: 'muito', start: 1.2, end: 1.7 }, { word: 'mas', start: 1.7, end: 2.0 }, { word: 'sente', start: 2.0, end: 2.5 }, { word: 'estagnação?', start: 2.5, end: 3.4 }] },
+      { words: [{ word: 'Sem', start: 3.9, end: 4.3 }, { word: 'clareza', start: 4.3, end: 5.0 }, { word: 'de', start: 5.0, end: 5.2 }, { word: 'direção', start: 5.2, end: 6.0 }, { word: 'cada', start: 6.0, end: 6.5 }, { word: 'esforço', start: 6.5, end: 7.3 }, { word: 'se', start: 7.3, end: 7.6 }, { word: 'dispersa.', start: 7.6, end: 8.5 }] },
+      { words: [{ word: 'Primeiro', start: 9.0, end: 9.6 }, { word: 'organizamos', start: 9.6, end: 10.5 }, { word: 'perfil', start: 10.5, end: 11.2 }, { word: 'depois', start: 11.2, end: 11.8 }, { word: 'definimos', start: 11.8, end: 12.6 }, { word: 'plano', start: 12.6, end: 13.2 }, { word: 'prático.', start: 13.2, end: 14.0 }] },
+      { words: [{ word: 'Conheça', start: 14.5, end: 15.3 }, { word: 'a', start: 15.3, end: 15.5 }, { word: 'Mentoria', start: 15.5, end: 16.5 }, { word: 'Kaiketsu', start: 16.5, end: 17.5 }, { word: 'e', start: 17.5, end: 17.8 }, { word: 'dê', start: 17.8, end: 18.2 }, { word: 'o', start: 18.2, end: 18.4 }, { word: 'próximo', start: 18.4, end: 19.1 }, { word: 'passo.', start: 19.1, end: 19.8 }] },
+    ];
+    videoJson.captions = captions;
+    fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(videoJson, null, 2) + '\n');
+    fs.writeFileSync(path.join(dir, 'legendas.json'), JSON.stringify({ reviewed: true, language: 'pt-BR', captions }, null, 2) + '\n');
+
+    const res = draftScenesForProject(dir);
+    assert.ok(res.sceneCount >= 4);
+    assert.ok(res.uniqueTypes.length >= 3);
+    assert.ok(res.backupPath && fs.existsSync(res.backupPath));
+
+    const updated = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    buildScenes(dir, updated);
+    const qa = analyzeRhythm(dir);
+    assert.equal(qa.pass, true, `QA falhou: ${qa.warnings.join('; ')}`);
+    assert.ok(qa.firstChangeSec <= 1.5);
+    assert.ok(qa.maxGap.span <= 3.5);
+    assert.ok(qa.maxConsecutiveSameType < 3);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('dashboard handler responde HTML completo, APIs, nextStep e proteção de mídia', async () => {
+  const invoke = async (method, url, jsonBody = null) => {
+    let status = 0, body = '';
+    const listeners = {};
+    const req = {
+      method,
+      url,
+      headers: {},
+      on(ev, fn) {
+        listeners[ev] = fn;
+        if (ev === 'end') {
+          if (jsonBody && listeners.data) listeners.data(JSON.stringify(jsonBody));
+          fn();
+        }
+      },
+    };
+    const res = {
+      writeHead(s) { status = s; },
+      end(chunk) { body = String(chunk ?? ''); },
+    };
+    await handleDashboardRequest(path.resolve('.'), req, res);
+    return { status, body };
+  };
+
+  const htmlRes = await invoke('GET', '/');
+  assert.equal(htmlRes.status, 200);
+  assert.ok(htmlRes.body.includes('Estúdio HyperFrames'));
+  assert.ok(htmlRes.body.includes('Linha do Tempo de Cenas'));
+  assert.ok(htmlRes.body.includes('Editor de Cenas'));
+  assert.ok(htmlRes.body.includes('Legendas & Palavras'));
+  assert.ok(htmlRes.body.includes('Studio Ao Vivo'));
+  assert.ok(htmlRes.body.includes('Tempo real (SSE)'));
+  assert.ok(htmlRes.body.includes('+ Novo Vídeo'));
+  assert.ok(htmlRes.body.includes('openDoctorModal'));
+
+  const projRes = await invoke('GET', '/api/projects');
+  assert.equal(projRes.status, 200);
+  const projects = JSON.parse(projRes.body);
+  assert.ok(Array.isArray(projects) && projects.length > 0);
+  assert.ok(projects[0].nextStep && typeof projects[0].nextStep.action === 'string');
+
+  const detailRes = await invoke('GET', `/api/project/${projects[0].slug}`);
+  assert.equal(detailRes.status, 200);
+  const detail = JSON.parse(detailRes.body);
+  assert.equal(detail.slug, projects[0].slug);
+
+  const brandsRes = await invoke('GET', '/api/brands');
+  assert.equal(brandsRes.status, 200);
+  const brands = JSON.parse(brandsRes.body);
+  assert.ok(Array.isArray(brands) && brands.length >= 4);
+
+  // Proteção contra path traversal em /api/media/
+  const badMedia = await invoke('GET', '/api/media/..%2F..%2F/exports/secret.mp4');
+  assert.equal(badMedia.status, 400);
+
+  // Validação em /api/new com slug inválido
+  const badNew = await invoke('POST', '/api/new', { slug: 'INVALID SLUG!', source: '/tmp/a.mp4' });
+  assert.equal(badNew.status, 400);
+});
+
+test('project_editor salva cenas e legendas com validação, backup e rebuild', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    fs.mkdirSync(path.join(dir, 'assets', 'broll'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'assets', 'broll', 'cena.mp4'), 'fake');
+    const assets = listProjectAssets(dir);
+    assert.ok(assets.includes('assets/gravacao.mp4'));
+    assert.ok(assets.includes('assets/broll/cena.mp4'));
+
+    const resScenes = saveProjectScenes(dir, {
+      scenes: [
+        { type: 'hook', start: 0, end: 4, eyebrow: 'INÍCIO', lines: [{ text: 'Editado na UI', at: 0.2, accent: true }] },
+        { type: 'statement', start: 4, end: 12, eyebrow: 'MEIO', text: 'Fluxo salvo com sucesso.', at: 4.3 },
+      ],
+      punchIns: [{ at: 6.0, scale: 1.1, hold: 1.5 }],
+      rebuild: true,
+    });
+    assert.equal(resScenes.ok, true);
+    assert.equal(resScenes.sceneCount, 2);
+    assert.ok(fs.existsSync(resScenes.backupPath));
+    assert.ok(fs.readFileSync(path.join(dir, 'compositions', 'upper.html'), 'utf8').includes('Editado na UI'));
+
+    const resCaps = saveProjectCaptions(dir, {
+      captions: [
+        {
+          words: [
+            { word: 'Clareza', start: 0.5, end: 1.1 },
+            { word: 'total', start: 1.1, end: 1.6 },
+          ],
+        },
+      ],
+      captionStyle: { variant: 'clean', fontSize: 52, uppercase: true, keywords: ['total'] },
+      rebuild: true,
+    });
+    assert.equal(resCaps.ok, true);
+    assert.equal(resCaps.keywords, 1);
+    const leg = JSON.parse(fs.readFileSync(path.join(dir, 'legendas.json'), 'utf8'));
+    assert.equal(leg.reviewed, true);
+    assert.equal(leg.captions[0].words[1].word, 'total');
+    assert.ok(fs.readFileSync(path.join(dir, 'transcricao.txt'), 'utf8').includes('Clareza total'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('media_library salva uploads (imagem e b-roll normalizado) e lista biblioteca compartilhada', () => {
+  const { dir } = makeTempProject();
+  try {
+    // Upload de imagem para screens
+    const imgRes = saveUploadedAsset(dir, 'Print Tela.png', Buffer.from('fake-png-bytes'), 'screens');
+    assert.equal(imgRes.ok, true);
+    assert.equal(imgRes.relativePath, 'assets/screens/print-tela.png');
+    assert.ok(fs.existsSync(path.join(dir, imgRes.relativePath)));
+
+    // Upload de vídeo real para broll (deve normalizar com GOP 15)
+    const tmpVid = path.join(dir, 'work', 'src.mp4');
+    const gen = spawnSync('ffmpeg', [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=1',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', tmpVid,
+    ]);
+    assert.equal(gen.status, 0);
+    const vidBuf = fs.readFileSync(tmpVid);
+    const vidRes = saveUploadedAsset(dir, 'Clipe Teste.mp4', vidBuf, 'broll');
+    assert.equal(vidRes.ok, true);
+    assert.equal(vidRes.normalized, true);
+    assert.equal(vidRes.relativePath, 'assets/broll/clipe-teste.mp4');
+    assert.ok(vidRes.meta.maxKeyframeGapSec <= 0.55);
+
+    const media = listProjectMediaDetailed(dir);
+    assert.ok(media.some((m) => m.path === 'assets/screens/print-tela.png' && m.kind === 'image'));
+    assert.ok(media.some((m) => m.path === 'assets/broll/clipe-teste.mp4' && m.kind === 'video'));
+
+    const lib = listSharedLibrary(path.resolve('.'));
+    assert.ok(Array.isArray(lib));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('job_runner executa comando com streaming SSE de logs e progresso', async () => {
+  const job = createJob({
+    label: 'teste-sse',
+    command: process.execPath,
+    args: ['-e', 'console.log("Etapa 1 40%"); console.log("Etapa 2 100%");'],
+    cwd: path.resolve('.'),
+  });
+
+  const chunks = [];
+  await new Promise((resolve) => {
+    const fakeReq = { on() {} };
+    const fakeRes = {
+      writeHead() {},
+      write(chunk) { chunks.push(chunk); },
+      end() { resolve(); },
+    };
+    attachSseClient(job, fakeReq, fakeRes);
+    const timer = setInterval(() => {
+      if (job.status !== 'running') {
+        clearInterval(timer);
+        resolve();
+      }
+    }, 20);
+  });
+
+  const fullSse = chunks.join('');
+  assert.equal(job.status, 'done');
+  assert.equal(job.progress, 100);
+  assert.ok(fullSse.includes('Etapa 1 40%'));
+  assert.ok(fullSse.includes('event: done'));
+});
+
+test('create_from_script lista fontes editoriais e cria storyboard completo a partir de roteiro', () => {
+  const root = path.resolve('.');
+  const ed = listEditorialSources(root);
+  assert.ok(Array.isArray(ed.scripts) && ed.scripts.length >= 1);
+  assert.ok(Array.isArray(ed.radarItems) && ed.radarItems.length >= 1);
+
+  const testSlug = `teste-roteiro-${Date.now()}`;
+  const destDir = path.join(root, 'videos', testSlug);
+  try {
+    const res = createProjectFromScript(root, {
+      slug: testSlug,
+      brand: '7mova',
+      mode: 'storyboard',
+      scriptText: 'Você trabalha duro mas sente a carreira estagnada? Com método e clareza você organiza seu perfil e define o próximo passo. Conheça a Mentoria Kaiketsu e conquiste novas oportunidades agora.',
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.mode, 'storyboard');
+    assert.ok(res.sceneCount >= 2);
+    assert.ok(fs.existsSync(path.join(destDir, 'index.html')));
+    assert.ok(fs.existsSync(path.join(destDir, 'roteiro-para-gravar.txt')));
+    const v = JSON.parse(fs.readFileSync(path.join(destDir, 'video.json'), 'utf8'));
+    assert.equal(v.brand, '7mova');
+  } finally {
+    fs.rmSync(destDir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,21 @@
+{
+  "id": "editorial-claro",
+  "name": "Editorial Claro (Autoridade)",
+  "description": "Fundo claro papel quente com tipografia escura e destaque terracota para anúncios.",
+  "badge": "EDITORIAL",
+  "series": "ESTRATÉGIA",
+  "audioPreset": "anuncio",
+  "theme": {
+    "background": "#f6f3eb",
+    "foreground": "#161918",
+    "accent": "#c85a32",
+    "secondary": "#5c6b64"
+  },
+  "captionStyle": {
+    "variant": "boxed",
+    "maxWords": 3,
+    "maxChars": 22,
+    "fontSize": 48,
+    "uppercase": false
+  }
+}

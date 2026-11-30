@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1920,height=1080">
+  <title>Kaiketsu Mentoria | Cena 3D Maestros</title>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./assets/vendor/three.module.js",
+      "three/addons/": "./assets/vendor/"
+    }
+  }
+  </script>
+  <script src="./assets/vendor/gsap.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body, html {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #06080e;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+    #root {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: #06080e;
+    }
+    /* IMPORTANT: Keep video in visual DOM (not display:none) so HyperFrames extracts and updates img.__render_frame__ */
+    #avatarVideo {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 320px;
+      height: 180px;
+      opacity: 0.005;
+      z-index: 0;
+      pointer-events: none;
+    }
+    #canvas3d {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      z-index: 2;
+    }
+
+    /* FULLSCREEN OPENING KINETIC OVERLAY (0s - 3.4s) */
+    .opening-banner {
+      position: absolute;
+      top: 72px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 8;
+      text-align: center;
+      pointer-events: none;
+      transition: opacity 0.35s ease;
+    }
+    .opening-kicker {
+      display: inline-block;
+      padding: 8px 22px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.22);
+      border: 1px solid rgba(52, 211, 153, 0.65);
+      color: #6ee7b7;
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      backdrop-filter: blur(10px);
+      margin-bottom: 12px;
+    }
+    .opening-headline {
+      font-size: 74px;
+      font-weight: 900;
+      letter-spacing: -1.5px;
+      line-height: 1.02;
+      color: #ffffff;
+      text-transform: uppercase;
+      text-shadow: 0 12px 40px rgba(0, 0, 0, 0.85), 0 0 30px rgba(16, 185, 129, 0.35);
+    }
+    .opening-headline span {
+      color: #34d399;
+    }
+
+    /* HUD 2D OVERLAY (MAESTROS DA IA STYLE) */
+    .hud-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Top Left: Breadcrumb */
+    .hud-breadcrumb {
+      position: absolute;
+      top: 36px;
+      left: 54px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 3px;
+      color: #cbd5e1;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+    }
+    .hud-breadcrumb .code-accent {
+      color: #34d399;
+    }
+
+    /* Top Right: Progress Tracker */
+    .hud-tracker {
+      position: absolute;
+      top: 36px;
+      right: 54px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      color: #cbd5e1;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.8);
+    }
+    .tracker-bars {
+      display: flex;
+      gap: 5px;
+    }
+    .tracker-bar {
+      width: 10px;
+      height: 16px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.2);
+    }
+    .tracker-bar.active {
+      background: #f97316;
+      box-shadow: 0 0 10px #f97316;
+    }
+
+    /* Bottom Left: Tech Pill */
+    .hud-tech-pill {
+      position: absolute;
+      bottom: 42px;
+      left: 54px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 22px;
+      background: rgba(10, 14, 23, 0.9);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 9999px;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 1.5px;
+      color: #f1f5f9;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .hud-tech-pill .dot-pulse {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #f97316;
+      box-shadow: 0 0 10px #f97316;
+    }
+
+    /* 3D Callout Pill in Space */
+    .callout-pill {
+      position: absolute;
+      top: 135px;
+      left: 58%;
+      transform: translateX(-50%);
+      opacity: 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 30px;
+      background: rgba(10, 15, 28, 0.92);
+      border: 2px solid #facc15;
+      border-radius: 9999px;
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: 2.5px;
+      color: #ffffff;
+      box-shadow: 0 0 35px rgba(250, 204, 21, 0.35);
+    }
+    .callout-pill .glow-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #facc15;
+      box-shadow: 0 0 12px #facc15;
+    }
+
+    /* Live Playing Indicator Badge on Avatar Screen */
+    .avatar-live-pill {
+      position: absolute;
+      top: 235px;
+      left: 195px;
+      opacity: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 18px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1.5px solid #34d399;
+      border-radius: 999px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      color: #6ee7b7;
+      box-shadow: 0 0 22px rgba(52, 211, 153, 0.35);
+    }
+    .avatar-live-pill .live-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 10px #ef4444;
+    }
+
+    /* Bottom Center: Subtitles Box */
+    .hud-captions {
+      position: absolute;
+      bottom: 36px;
+      left: 54%;
+      transform: translateX(-50%);
+      width: 1020px;
+      text-align: center;
+      background: rgba(6, 9, 16, 0.84);
+      backdrop-filter: blur(16px);
+      padding: 15px 34px;
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 31px;
+      font-weight: 800;
+      line-height: 1.32;
+      color: #ffffff;
+      box-shadow: 0 14px 35px rgba(0,0,0,0.65);
+    }
+    .hud-captions .active-word {
+      color: #facc15;
+      text-shadow: 0 0 18px rgba(250, 204, 21, 0.65);
+    }
+    .hud-captions .emerald-word {
+      color: #34d399;
+      text-shadow: 0 0 18px rgba(52, 211, 153, 0.65);
+    }
+  </style>
+</head>
+<body>
+  <div id="root" class="stage" data-composition-id="maestros3d" data-fps="60" data-width="1920" data-height="1080" data-duration="13.78">
+    <!-- Video Element kept visible to HyperFrames frame extractor -->
+    <video id="avatarVideo" src="assets/avatar_16x9.mp4" autoplay muted playsinline preload="auto"></video>
+
+    <!-- Canvas WebGL Three.js -->
+    <canvas id="canvas3d"></canvas>
+
+    <!-- Opening Fullscreen Title Banner -->
+    <div class="opening-banner" id="openingBanner">
+      <div class="opening-kicker">MENTORIA KAIKETSU · NOVO CRACHÁ</div>
+      <div class="opening-headline" id="openingHeadline">PARE DE DUVIDAR DO <span>SEU POTENCIAL</span></div>
+    </div>
+
+    <!-- Camada HUD 2D -->
+    <div class="hud-layer">
+      <div class="hud-breadcrumb">
+        <span class="code-accent" id="hudNumber">01</span>
+        <span id="hudSection">ABERTURA · AVATAR EM TELA CHEIA</span>
+      </div>
+
+      <div class="hud-tracker">
+        <span>CENA</span>
+        <div class="tracker-bars" id="trackerBars">
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar active"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+          <div class="tracker-bar"></div>
+        </div>
+        <span style="color:#f97316;" id="trackerCount">3/12</span>
+      </div>
+
+      <div class="avatar-live-pill" id="avatarLivePill">
+        <div class="live-dot"></div>
+        <span>AVATAR EM PLAY · VOZ SINCRONIZADA</span>
+      </div>
+
+      <div class="callout-pill" id="calloutPill">
+        <div class="glow-dot"></div>
+        <span id="calloutText">D30 · CLAREZA EM 30 DIAS</span>
+      </div>
+
+      <div class="hud-tech-pill" id="techPill">
+        <div class="dot-pulse"></div>
+        <span id="techPillText">FEITO COM HEYGEN + RECORTES EM CAMADAS</span>
+      </div>
+
+      <div class="hud-captions">
+        <span id="captionText">Pare de <span class="active-word">duvidar do seu potencial.</span> Comece a construir a carreira que você merece.</span>
+      </div>
+    </div>
+
+    <!-- Áudio Final Masterizado -->
+    <audio src="audio/final_mastered_audio.aac" autoplay></audio>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { Reflector } from 'three/addons/Reflector.js';
+
+    // ============================================================================
+    // 1. CONFIGURAÇÃO DA CENA THREE.JS & PISO ESPELHADO (REFLECTOR.JS)
+    // ============================================================================
+    const canvas = document.getElementById('canvas3d');
+    const renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance'
+    });
+    renderer.setSize(1920, 1080);
+    renderer.setPixelRatio(1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070a12);
+    scene.fog = new THREE.FogExp2(0x070a12, 0.032);
+
+    // Camera starts zoomed-in on the Avatar Screen so it fills 100% of 1920x1080!
+    // Plane size is 3.84 x 2.16 (16:9). With FOV = 40 deg, distance Z = (2.16 / 2) / tan(20 deg) = 1.08 / 0.36397 = 2.967
+    const camera = new THREE.PerspectiveCamera(40, 1920 / 1080, 0.1, 100);
+    const FULLSCREEN_CAM_Z = 2.967;
+    const AVATAR_INITIAL_Y = 1.45;
+    camera.position.set(0, AVATAR_INITIAL_Y, FULLSCREEN_CAM_Z);
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.75);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.SpotLight(0xffffff, 2.8);
+    keyLight.position.set(0, 9, 6);
+    keyLight.angle = Math.PI / 3;
+    keyLight.penumbra = 0.85;
+    scene.add(keyLight);
+
+    const emeraldLight = new THREE.PointLight(0x10b981, 2.6, 16);
+    emeraldLight.position.set(-5, 2.5, 1);
+    scene.add(emeraldLight);
+
+    const goldLight = new THREE.PointLight(0xfacc15, 2.2, 16);
+    goldLight.position.set(5, 2.5, 1);
+    scene.add(goldLight);
+
+    // Mirror floor (Reflector)
+    const floorGeometry = new THREE.PlaneGeometry(42, 42);
+    const groundMirror = new Reflector(floorGeometry, {
+      clipBias: 0.003,
+      textureWidth: 1920,
+      textureHeight: 1080,
+      color: 0x182232
+    });
+    groundMirror.rotation.x = -Math.PI / 2;
+    groundMirror.position.y = 0;
+    scene.add(groundMirror);
+
+    // Subtle radial/perspective floor lines (like reference image 6)
+    const floorLinesGroup = new THREE.Group();
+    const rayAngles = [-0.55, -0.28, 0, 0.28, 0.55];
+    rayAngles.forEach((ang) => {
+      const pts = [
+        new THREE.Vector3(Math.sin(ang) * 1.5, 0.008, -Math.cos(ang) * 1.5 + 1.0),
+        new THREE.Vector3(Math.sin(ang) * 9.5, 0.008, -Math.cos(ang) * 9.5 + 1.0)
+      ];
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.0 });
+      const line = new THREE.Line(geo, mat);
+      floorLinesGroup.add(line);
+    });
+    scene.add(floorLinesGroup);
+
+    // ============================================================================
+    // 2. AVATAR LIVE VIDEO CANVAS TEXTURE (CONTINUOUS PLAYBACK IN FULLSCREEN & ARC)
+    // ============================================================================
+    const avatarVideo = document.getElementById('avatarVideo');
+    avatarVideo.play().catch(() => {});
+
+    const avatarCanvas = document.createElement('canvas');
+    avatarCanvas.width = 1920;
+    avatarCanvas.height = 1080;
+    const avatarCtx = avatarCanvas.getContext('2d');
+
+    const avatarTexture = new THREE.CanvasTexture(avatarCanvas);
+    avatarTexture.colorSpace = THREE.SRGBColorSpace;
+    avatarTexture.minFilter = THREE.LinearFilter;
+    avatarTexture.magFilter = THREE.LinearFilter;
+
+    // Controls how much of the macOS window chrome + audio waveform is drawn on the avatar screen
+    // 0.0 = pure fullscreen video (0s - 3.4s), 1.0 = 3D browser window in the arc (3.8s - 13.78s)
+    const state = {
+      chromeAlpha: 0.0,
+      floorRaysAlpha: 0.0,
+      currentTime: 0.0
+    };
+
+    function updateAvatarCanvasTexture() {
+      // HyperFrames injects <img class="__render_frame__"> right after <video> during capture
+      const proxyImg = document.querySelector('img.__render_frame__') || avatarVideo.nextElementSibling;
+      const frameSource = (proxyImg && proxyImg.tagName === 'IMG' && proxyImg.complete && proxyImg.naturalWidth > 0)
+        ? proxyImg
+        : avatarVideo;
+
+      avatarCtx.clearRect(0, 0, 1920, 1080);
+
+      // Draw current video frame
+      try {
+        avatarCtx.drawImage(frameSource, 0, 0, 1920, 1080);
+      } catch (e) {
+        // Fallback dark studio frame if not yet decoded
+        avatarCtx.fillStyle = '#0f172a';
+        avatarCtx.fillRect(0, 0, 1920, 1080);
+      }
+
+      // When pulled back into the 3D arc, overlay the macOS window bar & live waveform
+      if (state.chromeAlpha > 0.01) {
+        avatarCtx.save();
+        avatarCtx.globalAlpha = state.chromeAlpha;
+
+        // Top macOS browser bar
+        avatarCtx.fillStyle = '#0f172a';
+        avatarCtx.fillRect(0, 0, 1920, 68);
+
+        // Traffic light dots
+        avatarCtx.fillStyle = '#ef4444'; avatarCtx.beginPath(); avatarCtx.arc(42, 34, 11, 0, Math.PI * 2); avatarCtx.fill();
+        avatarCtx.fillStyle = '#eab308'; avatarCtx.beginPath(); avatarCtx.arc(76, 34, 11, 0, Math.PI * 2); avatarCtx.fill();
+        avatarCtx.fillStyle = '#22c55e'; avatarCtx.beginPath(); avatarCtx.arc(110, 34, 11, 0, Math.PI * 2); avatarCtx.fill();
+
+        // URL Pill
+        avatarCtx.fillStyle = '#1e293b';
+        avatarCtx.fillRect(160, 12, 920, 44);
+        avatarCtx.fillStyle = '#34d399';
+        avatarCtx.font = 'bold 24px ui-monospace, monospace';
+        avatarCtx.fillText('▶ AO VIVO · reimon-avatar.mp4 · Mentoria Kaiketsu', 185, 42);
+
+        // Live animated voice waveform bar at the bottom of the avatar card
+        avatarCtx.fillStyle = 'rgba(10, 15, 28, 0.82)';
+        avatarCtx.fillRect(0, 980, 1920, 100);
+
+        avatarCtx.strokeStyle = '#34d399';
+        avatarCtx.lineWidth = 5;
+        avatarCtx.beginPath();
+        const t = state.currentTime * 14.0;
+        for (let x = 80; x <= 1840; x += 24) {
+          const amp = 22 * Math.sin(x * 0.02 + t) * Math.cos(x * 0.007 - t * 0.7);
+          const y = 1030 + amp;
+          if (x === 80) avatarCtx.moveTo(x, y);
+          else avatarCtx.lineTo(x, y);
+        }
+        avatarCtx.stroke();
+
+        // Glowing border around the avatar card in 3D space
+        avatarCtx.strokeStyle = '#34d399';
+        avatarCtx.lineWidth = 10;
+        avatarCtx.strokeRect(5, 5, 1910, 1070);
+
+        avatarCtx.restore();
+      }
+
+      avatarTexture.needsUpdate = true;
+    }
+
+    const screenGeo = new THREE.PlaneGeometry(3.84, 2.16); // Exact 16:9
+    const avatarMat = new THREE.MeshBasicMaterial({
+      map: avatarTexture,
+      side: THREE.DoubleSide
+    });
+    const avatarMesh = new THREE.Mesh(screenGeo, avatarMat);
+    // Starts at (0, 1.45, 0) facing camera at (0, 1.45, 2.967) -> 100% fullscreen!
+    avatarMesh.position.set(0, AVATAR_INITIAL_Y, 0);
+    scene.add(avatarMesh);
+
+    // ============================================================================
+    // 3. ARCO 3D DE TELAS DA MENTORIA (KAIKETSU.COM.BR/NOVO-CRACHA)
+    // ============================================================================
+    function createKaiketsuBrowserTexture(imgPath, urlLabel, badgeText, accentColor, onReady) {
+      const cv = document.createElement('canvas');
+      cv.width = 1920;
+      cv.height = 1160;
+      const ctx = cv.getContext('2d');
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+
+      function drawWindow(img) {
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, 1920, 1160);
+
+        // macOS Browser Header (80px)
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(0, 0, 1920, 80);
+
+        // Traffic lights
+        ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(42, 40, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#eab308'; ctx.beginPath(); ctx.arc(76, 40, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.arc(110, 40, 11, 0, Math.PI * 2); ctx.fill();
+
+        // Address bar
+        ctx.fillStyle = '#030712';
+        ctx.fillRect(160, 16, 1120, 48);
+        ctx.fillStyle = '#e2e8f0';
+        ctx.font = 'bold 23px ui-monospace, monospace';
+        ctx.fillText(`🔒 ${urlLabel}`, 185, 48);
+
+        // Section Highlight Badge on Top Right of Browser Bar
+        ctx.fillStyle = accentColor;
+        ctx.fillRect(1320, 16, 560, 48);
+        ctx.fillStyle = '#030712';
+        ctx.font = '900 23px -apple-system, sans-serif';
+        ctx.fillText(badgeText, 1345, 48);
+
+        // Screenshot body
+        if (img) {
+          ctx.drawImage(img, 0, 80, 1920, 1080);
+        }
+
+        // Frame border
+        ctx.strokeStyle = accentColor;
+        ctx.lineWidth = 8;
+        ctx.strokeRect(4, 4, 1912, 1152);
+
+        tex.needsUpdate = true;
+        if (onReady) onReady();
+      }
+
+      drawWindow(null);
+      const img = new Image();
+      img.onload = () => drawWindow(img);
+      img.src = imgPath;
+      return tex;
+    }
+
+    // 5 Real Screenshots of https://kaiketsu.com.br/novo-cracha arranged in the 3D Arc
+    const kaiketsuConfigs = [
+      {
+        img: 'assets/kaiketsu_1.png',
+        url: 'kaiketsu.com.br/novo-cracha',
+        badge: 'QUAL VAI SER SEU PRÓXIMO CRACHÁ?',
+        accent: '#34d399',
+        arcPos: { x: -3.9, y: 1.25, z: -1.6, ry: 0.48, scale: 0.72 }
+      },
+      {
+        img: 'assets/kaiketsu_3.png',
+        url: 'kaiketsu.com.br/novo-cracha#d30-clareza',
+        badge: 'EM 30 DIAS: DIREÇÃO E CLAREZA',
+        accent: '#facc15',
+        arcPos: { x: -1.45, y: 1.25, z: -2.5, ry: 0.18, scale: 0.74 }
+      },
+      {
+        img: 'assets/kaiketsu_4.png',
+        url: 'kaiketsu.com.br/novo-cracha#metodo-4-passos',
+        badge: 'MÉTODO KAIKETSU · 4 PASSOS',
+        accent: '#38bdf8',
+        arcPos: { x: 1.45, y: 1.25, z: -2.5, ry: -0.18, scale: 0.74 }
+      },
+      {
+        img: 'assets/kaiketsu_5.png',
+        url: 'kaiketsu.com.br/novo-cracha#plano-idp',
+        badge: 'PLANO DE AÇÃO PERSONALIZADO (IDP)',
+        accent: '#f97316',
+        arcPos: { x: 3.9, y: 1.25, z: -1.6, ry: -0.48, scale: 0.72 }
+      },
+      {
+        img: 'assets/kaiketsu_2.png',
+        url: 'kaiketsu.com.br/novo-cracha#dados-mercado',
+        badge: 'DADOS REAIS · 47% QUEREM MUDAR',
+        accent: '#a855f7',
+        arcPos: { x: 6.0, y: 1.25, z: -0.3, ry: -0.72, scale: 0.68 }
+      }
+    ];
+
+    const kaiketsuMeshes = [];
+    const browserCardGeo = new THREE.PlaneGeometry(3.84, 2.32);
+
+    kaiketsuConfigs.forEach((cfg) => {
+      const tex = createKaiketsuBrowserTexture(cfg.img, cfg.url, cfg.badge, cfg.accent, () => {
+        renderer.render(scene, camera);
+      });
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.0 // Hidden while Avatar is fullscreen (0s - 3.3s), fades in during pull-back!
+      });
+      const mesh = new THREE.Mesh(browserCardGeo, mat);
+      mesh.position.set(cfg.arcPos.x, cfg.arcPos.y - 0.6, cfg.arcPos.z - 1.5);
+      mesh.rotation.y = cfg.arcPos.ry;
+      mesh.scale.setScalar(cfg.arcPos.scale);
+      scene.add(mesh);
+      kaiketsuMeshes.push(mesh);
+    });
+
+    // ============================================================================
+    // 4. LINHA DE CONEXÃO 3D (CALLOUT LINE) PARA A TELA EM DESTAQUE
+    // ============================================================================
+    const calloutPoints = [
+      new THREE.Vector3(0.65, 2.15, 0.35),
+      new THREE.Vector3(0.95, 2.75, 0.45),
+      new THREE.Vector3(0.45, 2.95, 0.45)
+    ];
+    const calloutGeo = new THREE.BufferGeometry().setFromPoints(calloutPoints);
+    const calloutMat = new THREE.LineBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.0 });
+    const calloutLine3D = new THREE.Line(calloutGeo, calloutMat);
+    scene.add(calloutLine3D);
+
+    // ============================================================================
+    // 5. COREOGRAFIA DE EDIÇÃO SÊNIOR (GSAP TIMELINE 0.0s -> 13.78s)
+    // ============================================================================
+    const camTarget = { x: 0, y: AVATAR_INITIAL_Y, z: 0 };
+    const tl = gsap.timeline({
+      onUpdate: () => {
+        state.currentTime = tl.time();
+        renderScene();
+      }
+    });
+
+    // --- ATO 1 (0.0s -> 3.4s): AVATAR EM TELA CHEIA (FULLSCREEN) ---
+    // "Pare de duvidar do seu potencial. Comece a construir a carreira que você merece."
+    // Subtle push-in while fullscreen + headline swap at 1.75s
+    tl.to(camera.position, {
+      z: 2.82,
+      duration: 3.35,
+      ease: 'power1.inOut'
+    }, 0);
+
+    tl.call(() => {
+      const h = document.getElementById('openingHeadline');
+      if (h) h.innerHTML = 'CONSTRUA A <span>CARREIRA QUE VOCÊ MERECE</span>';
+    }, null, 1.75);
+
+    // --- ATO 2 (3.35s -> 5.0s): PULL-BACK PARA O ESPAÇO 3D & REVELAÇÃO DO ARCO ---
+    // "Em 30 dias, ganhe clareza..."
+    // O vídeo do avatar diminui suavemente e entra no arco 3D à esquerda (continuando em PLAY!),
+    // enquanto as telas da página kaiketsu.com.br/novo-cracha surgem no arco espelhado!
+    tl.to('#openingBanner', { opacity: 0, duration: 0.35, ease: 'power2.out' }, 3.3);
+
+    tl.to(state, {
+      chromeAlpha: 1.0,
+      floorRaysAlpha: 0.55,
+      duration: 0.9,
+      ease: 'power2.out'
+    }, 3.35);
+
+    // Camera pulls back and up to reveal the 3D stage and mirror floor
+    tl.to(camera.position, {
+      x: 0.0,
+      y: 2.25,
+      z: 6.35,
+      duration: 1.55,
+      ease: 'power3.inOut'
+    }, 3.35)
+    .to(camTarget, {
+      x: 0.0,
+      y: 1.18,
+      z: -0.6,
+      duration: 1.55,
+      ease: 'power3.inOut'
+    }, 3.35);
+
+    // Avatar screen shrinks from fullscreen center into the prominent left-front slot of the 3D arc
+    tl.to(avatarMesh.position, {
+      x: -2.05,
+      y: 1.28,
+      z: 0.15,
+      duration: 1.55,
+      ease: 'power3.inOut'
+    }, 3.35)
+    .to(avatarMesh.rotation, {
+      y: 0.28,
+      duration: 1.55,
+      ease: 'power3.inOut'
+    }, 3.35)
+    .to(avatarMesh.scale, {
+      x: 0.68,
+      y: 0.68,
+      z: 0.68,
+      duration: 1.55,
+      ease: 'power3.inOut'
+    }, 3.35);
+
+    // All 5 Kaiketsu screens rise into the 3D arc
+    kaiketsuMeshes.forEach((mesh, i) => {
+      const cfg = kaiketsuConfigs[i];
+      tl.to(mesh.material, {
+        opacity: 1.0,
+        duration: 0.85,
+        ease: 'power2.out'
+      }, 3.45 + i * 0.06);
+
+      tl.to(mesh.position, {
+        x: cfg.arcPos.x,
+        y: cfg.arcPos.y,
+        z: cfg.arcPos.z,
+        duration: 1.35,
+        ease: 'back.out(1.15)'
+      }, 3.45 + i * 0.06);
+    });
+
+    // --- ATO 3 (4.8s -> 8.6s): ROTAÇÃO DO ARCO #1 — TELA "EM 30 DIAS / CLAREZA" VEM PARA A FRENTE ---
+    // "...Em 30 dias, ganhe clareza sobre seus próximos caminhos profissionais..."
+    // A tela #2 (kaiketsu_3.png - Direção até o dia 30) avança do arco para o primeiro plano à direita do avatar!
+    tl.call(() => {
+      document.getElementById('hudNumber').innerText = '02';
+      document.getElementById('hudSection').innerText = 'ARCO 3D · EM 30 DIAS GANHE CLAREZA';
+      document.getElementById('trackerCount').innerText = '7/12';
+      document.getElementById('techPillText').innerText = 'FEITO COM THREE.JS · PRINTS E VÍDEO AO VIVO NO ESPAÇO';
+      document.getElementById('captionText').innerHTML = 'Em <span class="emerald-word">30 dias, ganhe clareza</span> sobre seus próximos <span class="active-word">caminhos profissionais...</span>';
+      document.getElementById('calloutText').innerText = 'D30 · CLAREZA EM 30 DIAS';
+      document.getElementById('calloutPill').style.opacity = '1';
+      document.getElementById('avatarLivePill').style.opacity = '1';
+      const bars = document.querySelectorAll('#trackerBars .tracker-bar');
+      bars.forEach((b, idx) => b.classList.toggle('active', idx < 7));
+    }, null, 4.6);
+
+    tl.to(calloutMat, { opacity: 1.0, duration: 0.4 }, 4.9);
+
+    // Screen #1 (Direção até o dia 30 - index 1) glides forward out of the arc to the front spotlight!
+    tl.to(kaiketsuMeshes[1].position, {
+      x: 1.35,
+      y: 1.28,
+      z: 0.55,
+      duration: 1.35,
+      ease: 'power3.out'
+    }, 4.75)
+    .to(kaiketsuMeshes[1].rotation, {
+      y: -0.22,
+      x: -0.03,
+      duration: 1.35,
+      ease: 'power3.out'
+    }, 4.75)
+    .to(kaiketsuMeshes[1].scale, {
+      x: 0.82,
+      y: 0.82,
+      z: 0.82,
+      duration: 1.35,
+      ease: 'power3.out'
+    }, 4.75);
+
+    // Other screens in the arc subtly shift to create carousel motion
+    tl.to(kaiketsuMeshes[0].position, { x: -4.4, z: -1.8, duration: 1.35, ease: 'power2.inOut' }, 4.75);
+    tl.to(kaiketsuMeshes[2].position, { x: 3.6, z: -2.1, duration: 1.35, ease: 'power2.inOut' }, 4.75);
+    tl.to(kaiketsuMeshes[3].position, { x: 5.4, z: -1.2, duration: 1.35, ease: 'power2.inOut' }, 4.75);
+
+    // Subtle camera orbit during Act 3 to emphasize 3D parallax and floor reflections
+    tl.to(camera.position, {
+      x: 0.35,
+      y: 2.15,
+      z: 6.1,
+      duration: 3.6,
+      ease: 'sine.inOut'
+    }, 5.0);
+
+    // --- ATO 4 (8.6s -> 12.1s): ROTAÇÃO DO CARROSSEL #2 — TELA "PLANO DE AÇÃO PERSONALIZADO" VEM PARA A FRENTE ---
+    // "...e transforme suas dúvidas em um plano de ação personalizado."
+    // A tela de 30 dias volta para o arco, o arco gira, e a tela do "Plano de Ação direto no IDP / Método Kaiketsu" (index 3)
+    // avança para a frente, enquanto a tela do Avatar continua no PLAY ao lado!
+    tl.call(() => {
+      document.getElementById('hudNumber').innerText = '03';
+      document.getElementById('hudSection').innerText = 'CARROSSEL 3D · PLANO DE AÇÃO PERSONALIZADO';
+      document.getElementById('trackerCount').innerText = '10/12';
+      document.getElementById('captionText').innerHTML = '...e transforme suas dúvidas em um <span class="active-word">plano de ação personalizado.</span>';
+      document.getElementById('calloutText').innerText = 'MÉTODO KAIKETSU · PLANO DE AÇÃO (IDP)';
+      const bars = document.querySelectorAll('#trackerBars .tracker-bar');
+      bars.forEach((b, idx) => b.classList.toggle('active', idx < 10));
+    }, null, 8.6);
+
+    // Previous hero card (index 1) glides back into the left-center arc
+    tl.to(kaiketsuMeshes[1].position, {
+      x: -0.9,
+      y: 1.32,
+      z: -2.4,
+      duration: 1.25,
+      ease: 'power3.inOut'
+    }, 8.6)
+    .to(kaiketsuMeshes[1].rotation, {
+      y: 0.12,
+      x: 0,
+      duration: 1.25,
+      ease: 'power3.inOut'
+    }, 8.6)
+    .to(kaiketsuMeshes[1].scale, {
+      x: 0.68,
+      y: 0.68,
+      z: 0.68,
+      duration: 1.25,
+      ease: 'power3.inOut'
+    }, 8.6);
+
+    // New hero card: "Plano de Ação direto no IDP" (index 3) glides forward into the hero spotlight!
+    tl.to(kaiketsuMeshes[3].position, {
+      x: 1.32,
+      y: 1.28,
+      z: 0.62,
+      duration: 1.3,
+      ease: 'power3.out'
+    }, 8.65)
+    .to(kaiketsuMeshes[3].rotation, {
+      y: -0.24,
+      x: -0.03,
+      duration: 1.3,
+      ease: 'power3.out'
+    }, 8.65)
+    .to(kaiketsuMeshes[3].scale, {
+      x: 0.84,
+      y: 0.84,
+      z: 0.84,
+      duration: 1.3,
+      ease: 'power3.out'
+    }, 8.65);
+
+    // Supporting card "Método Kaiketsu: 4 passos" (index 2) moves to prominent mid-arc slot
+    tl.to(kaiketsuMeshes[2].position, {
+      x: 3.75,
+      y: 1.28,
+      z: -1.35,
+      duration: 1.3,
+      ease: 'power3.inOut'
+    }, 8.65)
+    .to(kaiketsuMeshes[2].rotation, {
+      y: -0.45,
+      duration: 1.3,
+      ease: 'power3.inOut'
+    }, 8.65);
+
+    // Avatar card shifts slightly forward and angles toward the new hero card while continuing to play live
+    tl.to(avatarMesh.position, {
+      x: -1.92,
+      y: 1.28,
+      z: 0.38,
+      duration: 1.3,
+      ease: 'power2.inOut'
+    }, 8.65)
+    .to(avatarMesh.rotation, {
+      y: 0.24,
+      duration: 1.3,
+      ease: 'power2.inOut'
+    }, 8.65);
+
+    tl.to(camera.position, {
+      x: -0.25,
+      y: 2.05,
+      z: 5.85,
+      duration: 3.2,
+      ease: 'sine.inOut'
+    }, 8.65);
+
+    // --- ATO 5 (11.9s -> 13.78s): FECHAMENTO HERO "QUAL VAI SER O SEU PRÓXIMO CRACHÁ?" ---
+    tl.call(() => {
+      document.getElementById('hudNumber').innerText = '04';
+      document.getElementById('hudSection').innerText = 'KAIKETSU.COM.BR/NOVO-CRACHA';
+      document.getElementById('trackerCount').innerText = '12/12';
+      document.getElementById('calloutText').innerText = 'GARANTA SUA VAGA · PRÓXIMO CRACHÁ';
+      document.getElementById('captionText').innerHTML = 'Acesse <span class="emerald-word">kaiketsu.com.br/novo-cracha</span> · Qual vai ser o seu <span class="active-word">próximo crachá?</span>';
+      const bars = document.querySelectorAll('#trackerBars .tracker-bar');
+      bars.forEach((b) => b.classList.add('active'));
+    }, null, 11.9);
+
+    // Bring Hero Landing Page (index 0 - "Qual vai ser o seu próximo crachá?") right next to the live Avatar for the finale!
+    tl.to(kaiketsuMeshes[3].position, {
+      x: 4.1,
+      y: 1.25,
+      z: -1.65,
+      duration: 1.1,
+      ease: 'power3.inOut'
+    }, 11.9)
+    .to(kaiketsuMeshes[3].scale, {
+      x: 0.72,
+      y: 0.72,
+      z: 0.72,
+      duration: 1.1,
+      ease: 'power3.inOut'
+    }, 11.9);
+
+    tl.to(kaiketsuMeshes[0].position, {
+      x: 1.35,
+      y: 1.28,
+      z: 0.68,
+      duration: 1.15,
+      ease: 'power3.out'
+    }, 11.9)
+    .to(kaiketsuMeshes[0].rotation, {
+      y: -0.22,
+      duration: 1.15,
+      ease: 'power3.out'
+    }, 11.9)
+    .to(kaiketsuMeshes[0].scale, {
+      x: 0.85,
+      y: 0.85,
+      z: 0.85,
+      duration: 1.15,
+      ease: 'power3.out'
+    }, 11.9);
+
+    tl.to(camera.position, {
+      x: 0.0,
+      y: 1.92,
+      z: 5.55,
+      duration: 1.8,
+      ease: 'power2.out'
+    }, 11.9);
+
+    // ============================================================================
+    // 6. LOOP DE RENDERIZAÇÃO DETERMINÍSTICO (HYPERFRAMES SEEK-SAFE)
+    // ============================================================================
+    function renderScene() {
+      updateAvatarCanvasTexture();
+      floorLinesGroup.children.forEach((line) => {
+        line.material.opacity = state.floorRaysAlpha;
+      });
+      camera.lookAt(camTarget.x, camTarget.y, camTarget.z);
+      renderer.render(scene, camera);
+    }
+
+    // Observe DOM for HyperFrames's injected img.__render_frame__ so every frame updates WebGL immediately
+    const observer = new MutationObserver(() => {
+      const proxyImg = document.querySelector('img.__render_frame__');
+      if (proxyImg && !proxyImg.__hooked) {
+        proxyImg.__hooked = true;
+        proxyImg.addEventListener('load', () => renderScene());
+      }
+      renderScene();
+    });
+    observer.observe(document.getElementById('root'), {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['src']
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      renderScene();
+    }
+    animate();
+
+    window.__timelines = { 'maestros3d': tl };
+  </script>
+</body>
+</html>
