@@ -1,6 +1,7 @@
 // Persistência validada e segura de cenas, punch-ins e legendas para o painel do estúdio.
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { build } from './layout.mjs';
 import { analyzeRhythm } from './rhythm_qa.mjs';
 import { recordBuildState } from './sync_studio.mjs';
@@ -168,4 +169,122 @@ export function saveProjectCaptions(projectDir, payload, opts = {}) {
     backupPath,
     buildResult,
   };
+}
+
+export function getAudioWaveformBars(projectDir, barCount = 96) {
+  const cachePath = path.join(projectDir, 'work', 'waveform-ui.json');
+  if (fs.existsSync(cachePath)) {
+    try {
+      const cached = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      if (Array.isArray(cached.bars) && cached.bars.length === barCount) {
+        return cached.bars;
+      }
+    } catch {
+      // ignora cache corrompido
+    }
+  }
+
+  const vPath = path.join(projectDir, 'video.json');
+  if (!fs.existsSync(vPath)) return [];
+  const v = JSON.parse(fs.readFileSync(vPath, 'utf8'));
+  const rel = v.audio && fs.existsSync(path.join(projectDir, v.audio)) ? v.audio : v.recording;
+  if (!rel || !fs.existsSync(path.join(projectDir, rel))) return [];
+
+  const ff = spawnSync(
+    'ffmpeg',
+    ['-hide_banner', '-loglevel', 'error', '-i', path.join(projectDir, rel), '-vn', '-ac', '1', '-ar', '200', '-f', 's16le', 'pipe:1'],
+    { maxBuffer: 8 * 1024 * 1024 }
+  );
+  if (ff.error || ff.status !== 0 || !ff.stdout?.length) {
+    return Array.from({ length: barCount }, () => 0.15);
+  }
+
+  const buf = ff.stdout;
+  const totalSamples = Math.floor(buf.length / 2);
+  if (!totalSamples) return Array.from({ length: barCount }, () => 0.15);
+
+  const step = Math.max(1, Math.floor(totalSamples / barCount));
+  const raw = [];
+  let maxAmp = 1;
+  for (let b = 0; b < barCount; b++) {
+    const start = b * step;
+    const end = Math.min(totalSamples, start + step);
+    let peak = 0;
+    for (let i = start; i < end; i++) {
+      const s = Math.abs(buf.readInt16LE(i * 2));
+      if (s > peak) peak = s;
+    }
+    raw.push(peak);
+    if (peak > maxAmp) maxAmp = peak;
+  }
+
+  const bars = raw.map((p) => Math.max(0.08, Math.round((p / maxAmp) * 100) / 100));
+  fs.mkdirSync(path.join(projectDir, 'work'), { recursive: true });
+  fs.writeFileSync(cachePath, JSON.stringify({ bars, generatedAt: new Date().toISOString() }) + '\n');
+  return bars;
+}
+
+export function getVideoFilmstrip(projectDir, frameCount = 16) {
+  const cachePath = path.join(projectDir, 'work', 'filmstrip-ui.json');
+  if (fs.existsSync(cachePath)) {
+    try {
+      const cached = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      if (Array.isArray(cached.frames) && cached.frames.length > 0) {
+        return cached.frames;
+      }
+    } catch {
+      // ignora cache corrompido
+    }
+  }
+
+  const vPath = path.join(projectDir, 'video.json');
+  if (!fs.existsSync(vPath)) return [];
+  const v = JSON.parse(fs.readFileSync(vPath, 'utf8'));
+  const rel = v.recording;
+  if (!rel || !fs.existsSync(path.join(projectDir, rel))) return [];
+
+  const dur = Math.max(1, Number(v.duration || 10));
+  const fpsVal = Math.max(0.05, frameCount / dur).toFixed(4);
+  const ff = spawnSync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-i',
+      path.join(projectDir, rel),
+      '-vf',
+      `fps=${fpsVal},scale=84:-1`,
+      '-frames:v',
+      String(frameCount),
+      '-q:v',
+      '10',
+      '-f',
+      'image2pipe',
+      '-vcodec',
+      'mjpeg',
+      'pipe:1',
+    ],
+    { maxBuffer: 8 * 1024 * 1024 }
+  );
+  if (ff.error || ff.status !== 0 || !ff.stdout?.length) return [];
+
+  const buf = ff.stdout;
+  const frames = [];
+  let start = -1;
+  for (let i = 0; i < buf.length - 1; i++) {
+    if (buf[i] === 0xff && buf[i + 1] === 0xd8) {
+      start = i;
+    } else if (start !== -1 && buf[i] === 0xff && buf[i + 1] === 0xd9) {
+      const jpg = buf.subarray(start, i + 2);
+      frames.push('data:image/jpeg;base64,' + jpg.toString('base64'));
+      start = -1;
+      if (frames.length >= frameCount) break;
+    }
+  }
+  if (!frames.length) return [];
+
+  fs.mkdirSync(path.join(projectDir, 'work'), { recursive: true });
+  fs.writeFileSync(cachePath, JSON.stringify({ frames, generatedAt: new Date().toISOString() }) + '\n');
+  return frames;
 }

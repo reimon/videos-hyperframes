@@ -17,6 +17,7 @@ import { saveProjectScenes, saveProjectCaptions, listProjectAssets } from './pro
 import { saveUploadedAsset, listProjectMediaDetailed, listSharedLibrary } from './media_library.mjs';
 import { createJob, attachSseClient } from './job_runner.mjs';
 import { listEditorialSources, createProjectFromScript } from './create_from_script.mjs';
+import { interpretNleCommand, detectUserAiProvider, listUserAiProviders, extractJsonFromAiOutput } from './ai_command.mjs';
 
 function makeTempProject() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-studio-test-'));
@@ -456,13 +457,25 @@ test('dashboard handler responde HTML completo, APIs, nextStep e proteção de m
   const htmlRes = await invoke('GET', '/');
   assert.equal(htmlRes.status, 200);
   assert.ok(htmlRes.body.includes('Estúdio HyperFrames'));
-  assert.ok(htmlRes.body.includes('Linha do Tempo de Cenas'));
+  assert.ok(htmlRes.body.includes('Timeline NLE'));
+  assert.ok(htmlRes.body.includes('nlePlayhead'));
+  assert.ok(htmlRes.body.includes('nleVideo'));
+  assert.ok(htmlRes.body.includes('startSceneResize'));
+  assert.ok(htmlRes.body.includes('Cenário / Modo Visual'));
   assert.ok(htmlRes.body.includes('Editor de Cenas'));
-  assert.ok(htmlRes.body.includes('Legendas & Palavras'));
+  assert.ok(htmlRes.body.includes('splitSceneAtPlayhead'));
+  assert.ok(htmlRes.body.includes('startPunchDrag'));
+  assert.ok(htmlRes.body.includes('addPunchInAtPlayhead'));
+  assert.ok(htmlRes.body.includes('Legendas'));
   assert.ok(htmlRes.body.includes('Studio Ao Vivo'));
   assert.ok(htmlRes.body.includes('Tempo real (SSE)'));
   assert.ok(htmlRes.body.includes('+ Novo Vídeo'));
   assert.ok(htmlRes.body.includes('openDoctorModal'));
+  const scriptMatch = htmlRes.body.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(scriptMatch, 'DASHBOARD_HTML deve conter bloco <script>');
+  assert.doesNotThrow(() => new Function(scriptMatch[1]), 'JS inline do dashboard deve compilar sem erros');
+  assert.equal(/\besc\(/.test(scriptMatch[1]), false, 'Usar escHtml() e nunca esc() indefinido no dashboard');
+  assert.equal((scriptMatch[1].match(/function splitSceneAtPlayhead/g) || []).length, 1, 'splitSceneAtPlayhead não deve estar duplicada');
 
   const projRes = await invoke('GET', '/api/projects');
   assert.equal(projRes.status, 200);
@@ -625,5 +638,139 @@ test('create_from_script lista fontes editoriais e cria storyboard completo a pa
     assert.equal(v.brand, '7mova');
   } finally {
     fs.rmSync(destDir, { recursive: true, force: true });
+  }
+});
+
+test('virtual-studio-3d gera subcomposição 3D com dissolução pixelada e Three.js local', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    fs.writeFileSync(path.join(dir, 'assets', 'cutout-packed.mp4'), 'fake-mp4');
+    videoJson.scenes = [
+      {
+        type: 'virtual-studio-3d',
+        start: 0,
+        end: 12,
+        eyebrow: 'ESTÚDIO 3D',
+        src: 'assets/cutout-packed.mp4',
+        alphaFormat: 'packed',
+        dissolveAt: 0.3,
+        dissolveDuration: 1.4,
+        illuminateAt: 1.2,
+        backLines: [{ text: 'CONTEÚDO 2.0', at: 1.5, accent: true }],
+      },
+    ];
+    buildScenes(dir, videoJson);
+    const vstudioHtml = fs.readFileSync(path.join(dir, 'compositions', 's1-vstudio.html'), 'utf8');
+    const idxHtml = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.ok(vstudioHtml.includes('<canvas id="studio3d"'));
+    assert.ok(vstudioHtml.includes('<canvas id="roomCanvas"'));
+    assert.ok(vstudioHtml.includes('<canvas id="cutoutCanvas"'));
+    assert.ok(vstudioHtml.includes("window.addEventListener('hf-seek'"));
+    assert.ok(vstudioHtml.includes("from './assets/vendor/three.module.js'"));
+    assert.ok(idxHtml.includes('data-composition-id="s1-vstudio" data-composition-src="compositions/s1-vstudio.html"'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('interpretNleCommand aplica plano da IA em cenas, keywords e ações com rebuild', async () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    videoJson.scenes = [
+      { type: 'hook', start: 0, end: 5, eyebrow: 'GANCHO', title: 'Teste' },
+      { type: 'statement', start: 5, end: 12, eyebrow: 'PONTO', title: 'Base' },
+    ];
+    fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(videoJson, null, 2));
+
+    const res = await interpretNleCommand({
+      projectDir: dir,
+      prompt: 'coloca a cena 2 em 3d e destaca a palavra teste',
+      playheadSec: 6.2,
+      selectedSceneIdx: 1,
+      generateFn: async () => ({
+        summary: 'Cena 2 alterada para virtual-studio-3d e palavra-chave adicionada.',
+        scenes: [
+          { type: 'hook', start: 0, end: 5, eyebrow: 'GANCHO', title: 'Teste' },
+          { type: 'virtual-studio-3d', start: 5, end: 12, eyebrow: 'PONTO', title: 'Base' },
+        ],
+        punchIns: [{ at: 6.2, scale: 1.08, hold: 1.2 }],
+        keywords: ['TESTE'],
+        actions: ['cutout-auto'],
+        selectSceneIdx: 1,
+      }),
+    });
+
+    assert.equal(res.ok, true);
+    assert.equal(res.mode, 'gemini');
+    assert.equal(res.updatedScenes, true);
+    assert.equal(res.updatedKeywords, true);
+    assert.deepEqual(res.pendingActions, ['cutout-auto']);
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    assert.equal(saved.scenes[1].type, 'virtual-studio-3d');
+    assert.equal(saved.punchIns.length, 1);
+    assert.deepEqual(saved.captionStyle.keywords, ['TESTE']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('detectUserAiProvider prioriza CLI instalada do usuário sem exigir API key e interpretNleCommand executa via agy', async () => {
+  const allFound = listUserAiProviders({
+    findBinFn: (name) => (['agy', 'claude', 'codex', 'gemini'].includes(name) ? `/usr/local/bin/${name}` : null),
+    apiKey: '',
+  });
+  assert.deepEqual(allFound.map((p) => p.id), ['agy', 'claude', 'codex', 'gemini']);
+
+  const provider = detectUserAiProvider({
+    findBinFn: (name) => (name === 'agy' ? '/usr/local/bin/agy' : null),
+    apiKey: '',
+    preferred: '',
+  });
+  assert.equal(provider?.id, 'agy');
+  assert.equal(provider?.label, 'Antigravity (agy)');
+
+  const extracted = extractJsonFromAiOutput(
+    JSON.stringify({
+      result: '```json\n{"summary":"Zoom adicionado.","punchIns":[{"at":3,"scale":1.08,"hold":1.2}]}\n```',
+    })
+  );
+  assert.equal(extracted.summary, 'Zoom adicionado.');
+  assert.equal(extracted.punchIns.length, 1);
+
+  const { dir, videoJson } = makeTempProject();
+  try {
+    videoJson.scenes = [{ type: 'hook', start: 0, end: 12, eyebrow: 'GANCHO', title: 'Teste' }];
+    fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(videoJson, null, 2));
+
+    let capturedArgs = null;
+    const res = await interpretNleCommand({
+      projectDir: dir,
+      prompt: 'adiciona zoom aos 3s',
+      playheadSec: 3,
+      selectedSceneIdx: 0,
+      providerOverride: provider,
+      execFn: async (bin, args) => {
+        capturedArgs = { bin, args };
+        return {
+          stdout: JSON.stringify({
+            result: JSON.stringify({
+              summary: 'Zoom aplicado via Antigravity CLI.',
+              punchIns: [{ at: 3, scale: 1.08, hold: 1.2 }],
+            }),
+          }),
+          stderr: '',
+        };
+      },
+    });
+
+    assert.equal(res.ok, true);
+    assert.equal(res.mode, 'agy');
+    assert.equal(res.providerLabel, 'Antigravity (agy)');
+    assert.equal(capturedArgs.bin, '/usr/local/bin/agy');
+    assert.ok(capturedArgs.args.includes('--output-format'));
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'video.json'), 'utf8'));
+    assert.equal(saved.punchIns.length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

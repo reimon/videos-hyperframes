@@ -11,6 +11,7 @@ import {prepProjectMedia} from './media_prep.mjs';
 import {runDoctor} from './doctor.mjs';
 import {listBrands,applyBrandToProject} from './brands.mjs';
 import {draftScenesForProject} from './draft_scenes.mjs';
+import {cutoutProjectRecording} from './person_cutout.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const args=process.argv.slice(2),command=args.shift() ?? 'help';
@@ -143,6 +144,17 @@ try {
      res.changes.forEach(ch=>console.log(`  * ${ch}`));
      if(res.backupPath) console.log(`Backup salvo em: ${res.backupPath}`);
    }
+ } else if(command==='cutout-auto') {
+   const dir=project(args[0]);
+   const rest=args.slice(1);
+   const getFlag=(f)=>{const i=rest.indexOf(f);return i!==-1?rest[i+1]:undefined;};
+   const res=cutoutProjectRecording(dir,{
+     start:getFlag('--start'),
+     duration:getFlag('--duration'),
+     fps:Number(getFlag('--fps') ?? 30),
+     quality:Number(getFlag('--quality') ?? 1),
+   });
+   console.log(`Recorte automático (Apple Vision) concluído: ${res.relativePath} (${res.frames} quadros, ${res.width}x${res.height}, ${res.duration}s).`);
  } else if(command==='draft-scenes') {
    const dir=project(args[0]);
    const dryRun=args.slice(1).includes('--dry-run');

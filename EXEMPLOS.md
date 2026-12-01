@@ -104,3 +104,11 @@ Tipos de cena disponíveis em `scenes`:
 - `tree`: árvore de decisão em tela cheia com 2 ou 3 ramos (`root`, `branches: [{ tag, title, description, highlight, at }]`).
 - `stat`: número grande animado (`value`, `suffix`, `at`, `description`), somente com dado real.
 - `media`: imagem ou captura real em `assets/...` com leve zoom (`src`, `at`, `zoom`, `caption`).
+
+Modos de tela cheia e alternância de enquadramento (inspirados na referência AUVP/Gaveta):
+
+- `person-kinetic`: apresentador em tela cheia com tipografia cinética gigante empilhada (`eyebrow`, `lines: [{ text, at, accent, color }]`).
+- `broll-full`: clipe de B-roll (imagem ou vídeo mudo em `assets/...`) em tela cheia por 2 a 4 s (`src`, `kind`, `zoom`, `label`).
+- `pip-demo`: tela real do produto em destaque à esquerda com pan/zoom + apresentador em janela PiP arredondada à direita (`eyebrow`, `src`, `zoom`, `panX`, `panY`, `caption`).
+- `floating-overlay`: apresentador desfocado ao fundo + tabela ou cartão de dados flutuando em primeiro plano (`eyebrow`, `title`, `headers`, `rows`, `highlightRow`, `source`).
+- `captionStyle.variant: "clean"` (com `uppercase: true` opcional): legenda limpa estilo cinema, sem borda pesada, com destaque de cor na palavra-chave.

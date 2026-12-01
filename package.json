@@ -7,6 +7,7 @@
     "brand:list": "node scripts/studio.mjs brand-list",
     "brand:apply": "node scripts/studio.mjs brand-apply",
     "frame:auto": "node scripts/studio.mjs frame-auto",
+    "cutout:auto": "node scripts/studio.mjs cutout-auto",
     "media:prep": "node scripts/studio.mjs media-prep",
     "sync": "node scripts/studio.mjs sync",
     "trim:silence": "node scripts/studio.mjs trim-silence",

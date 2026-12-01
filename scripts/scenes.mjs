@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {recordingStyle} from './style.mjs';
 import {PLATFORM_SAFE_ZONES, universalSafeZone} from './auto_frame.mjs';
-import {ensureThreeVendor, buildStage3DSubcomp, buildCutoutLayerSubcomp} from './scenes_3d.mjs';
+import {ensureThreeVendor, buildStage3DSubcomp, buildCutoutLayerSubcomp, buildVirtualStudio3DSubcomp} from './scenes_3d.mjs';
 
 const E = v => String(v ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const J = v => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -253,8 +253,8 @@ export function buildScenes(project, c) {
     },
   };
 
-  const FULL_MODES = new Set(['person-kinetic', 'broll-full', 'pip-demo', 'floating-overlay', 'stage-3d-full', 'cutout-layer']);
-  const ADV_MODES = new Set(['stage-3d', 'stage-3d-full', 'cutout-layer']);
+  const FULL_MODES = new Set(['person-kinetic', 'broll-full', 'pip-demo', 'floating-overlay', 'stage-3d-full', 'cutout-layer', 'virtual-studio-3d']);
+  const ADV_MODES = new Set(['stage-3d', 'stage-3d-full', 'cutout-layer', 'virtual-studio-3d']);
   const fullCode = [], brollVideos = [], advHosts = [];
   let fullHtml = '';
   const fFrom = (sel, a, b, t) => fullCode.push(`tl.fromTo(${J(sel)},${J(a)},${J({...b, immediateRender:false})},${r2(t)});`);
@@ -338,7 +338,7 @@ export function buildScenes(project, c) {
   fs.mkdirSync(path.join(project, 'compositions'), {recursive:true});
   let prevEnd = 0, html = '';
   const hasDynamicModes = scenes.some(s => FULL_MODES.has(s.type));
-  const hasThree = scenes.some(s => s.type === 'stage-3d' || s.type === 'stage-3d-full');
+  const hasThree = scenes.some(s => s.type === 'stage-3d' || s.type === 'stage-3d-full' || s.type === 'virtual-studio-3d');
   if (hasThree) ensureThreeVendor(project);
   const subFont = `@font-face{font-family:Manrope;src:url('assets/fonts/Manrope.ttf') format('truetype');font-weight:200 800;font-display:block}`;
   const glowSpots = [[-180, -120], [420, 80], [80, 360], [520, -60], [-60, 260], [360, 380]];
@@ -356,7 +356,8 @@ export function buildScenes(project, c) {
     if (isAdv) {
       const dur = end - start;
       const isStage3d = s.type === 'stage-3d' || s.type === 'stage-3d-full';
-      const compId = `${id}-${isStage3d ? '3d' : 'cutout'}`;
+      const isVirtualStudio = s.type === 'virtual-studio-3d';
+      const compId = `${id}-${isStage3d ? '3d' : isVirtualStudio ? 'vstudio' : 'cutout'}`;
       const compH = isFull ? 1920 : H;
       if (isStage3d) {
         (s.cards ?? []).forEach((card, k) => {
@@ -364,6 +365,13 @@ export function buildScenes(project, c) {
           ev(start + (k * dur) / Math.max(1, (s.cards ?? []).length), k === 0 ? 'scene' : 'item', card.label || `card-${k + 1}`);
         });
         const compHtml = buildStage3DSubcomp({compId, scene: s, width: 1080, height: compH, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isVirtualStudio) {
+        safeAsset(s.src, 'virtual-studio-3d.src');
+        if (s.rawBgSrc) safeAsset(s.rawBgSrc, 'virtual-studio-3d.rawBgSrc');
+        ev(start, 'scene', 'virtual-studio-3d');
+        (s.backLines ?? []).forEach((l) => ev(start + Number(l.at ?? 0), 'line', l.text));
+        const compHtml = buildVirtualStudio3DSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
         fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
       } else {
         safeAsset(s.src, 'cutout-layer.src');
@@ -524,6 +532,7 @@ export function buildScenes(project, c) {
       'broll-full': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
       'stage-3d-full': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
       'cutout-layer': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
+      'virtual-studio-3d': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
       'pip-demo': {upper:0, clip:'inset(580px 36px 800px 724px round 28px)', x:344, y:-580, scale:0.42, capY:0},
     };
     modeTimeline.forEach((m, idx) => {
