@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 216 64" fill="none" role="img" aria-label="Dublo">
+  <!-- Dual-Frame D Mark -->
+  <path d="M14 6H49V10.5H18.5V53.5H49V58H14V6Z" fill="#475569"/>
+  <rect x="47.5" y="6" width="4.5" height="52" fill="#38bdf8"/>
+  <rect x="50.5" y="6" width="1.5" height="52" fill="#7dd3fc" fill-opacity="0.7"/>
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M8 11H26.5C38.1 11 47.5 20.4 47.5 32C47.5 43.6 38.1 53 26.5 53H8V11ZM18.5 19.5V44.5H26.5V19.5H18.5Z" fill="#eef3f8"/>
+  <!-- Wordmark -->
+  <text x="68" y="45" fill="#eef3f8" font-family="Manrope, Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="38" font-weight="700" letter-spacing="-0.03em">Dublo</text>
+</svg>

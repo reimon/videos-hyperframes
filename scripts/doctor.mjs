@@ -128,7 +128,7 @@ export function runDoctor(root, opts = {}) {
     brollKey ? 'ok' : 'info',
     brollKey ? `configurada (${brollKey})` : 'não configurada (usa fallback procedural)'
   );
-  const geminiKey = hasEnvOrConfigKey(['GEMINI_API_KEY', 'GOOGLE_API_KEY'], ['gemini.env', 'tts.env']);
+  const geminiKey = hasEnvOrConfigKey(['GEMINI_API_KEY', 'GOOGLE_API_KEY'], ['gemini-tts.env', 'gemini.env', 'tts.env']);
   add(
     'Integrações Opcionais',
     'Gemini TTS',

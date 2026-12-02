@@ -72,6 +72,31 @@ export function loadBrand(root, brandId) {
   return validateBrand(JSON.parse(fs.readFileSync(file, 'utf8')), `${cleanId}.json`);
 }
 
+export function saveBrand(root, rawBrand) {
+  const normalized = {
+    ...(rawBrand && typeof rawBrand === 'object' ? rawBrand : {}),
+    id: String(rawBrand?.id ?? '').trim().toLowerCase(),
+  };
+  const brand = validateBrand(normalized, `${normalized.id || 'brand'}.json`);
+  const dir = brandsDir(root);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${brand.id}.json`);
+  const out = {
+    id: brand.id,
+    name: brand.name,
+    description: brand.description,
+    badge: brand.badge,
+    series: brand.series,
+    audioPreset: brand.audioPreset,
+    theme: brand.theme,
+  };
+  if (brand.captionStyle) out.captionStyle = brand.captionStyle;
+  if (brand.motion) out.motion = brand.motion;
+  if (brand.fontFile) out.fontFile = brand.fontFile;
+  fs.writeFileSync(file, JSON.stringify(out, null, 2) + '\n');
+  return brand;
+}
+
 export function applyBrandToProject(root, projectDir, brandId, opts = {}) {
   const videoJsonPath = path.join(projectDir, 'video.json');
   if (!fs.existsSync(videoJsonPath)) {

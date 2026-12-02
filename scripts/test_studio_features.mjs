@@ -18,6 +18,7 @@ import { saveUploadedAsset, listProjectMediaDetailed, listSharedLibrary } from '
 import { createJob, attachSseClient } from './job_runner.mjs';
 import { listEditorialSources, createProjectFromScript } from './create_from_script.mjs';
 import { interpretNleCommand, detectUserAiProvider, listUserAiProviders, extractJsonFromAiOutput } from './ai_command.mjs';
+import { getStudioCapabilities, analyzeReferenceVideo, createClonedProject, slugifyTitle } from './clone_video.mjs';
 
 function makeTempProject() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-studio-test-'));
@@ -371,9 +372,10 @@ test('doctor valida núcleo do estúdio sem erros críticos', () => {
 test('Brand Kits listam marcas válidas e aplicam tema preservando cenas e keywords', () => {
   const root = path.resolve('.');
   const brands = listBrands(root);
-  assert.ok(brands.length >= 4);
+  assert.ok(brands.length >= 5);
   assert.ok(brands.some((b) => b.id === 'kaiketsu'));
   assert.ok(brands.some((b) => b.id === '7mova'));
+  assert.ok(brands.some((b) => b.id === 'dublo'));
 
   const { dir } = makeTempProject();
   try {
@@ -456,7 +458,8 @@ test('dashboard handler responde HTML completo, APIs, nextStep e proteção de m
 
   const htmlRes = await invoke('GET', '/');
   assert.equal(htmlRes.status, 200);
-  assert.ok(htmlRes.body.includes('Estúdio HyperFrames'));
+  assert.ok(htmlRes.body.includes('Dublo'));
+  assert.ok(htmlRes.body.includes('/api/assets/brand/dublo-mark-favicon.svg'));
   assert.ok(htmlRes.body.includes('Timeline NLE'));
   assert.ok(htmlRes.body.includes('nlePlayhead'));
   assert.ok(htmlRes.body.includes('nleVideo'));
@@ -471,11 +474,28 @@ test('dashboard handler responde HTML completo, APIs, nextStep e proteção de m
   assert.ok(htmlRes.body.includes('Tempo real (SSE)'));
   assert.ok(htmlRes.body.includes('+ Novo Vídeo'));
   assert.ok(htmlRes.body.includes('openDoctorModal'));
+  assert.ok(htmlRes.body.includes('Clonar Vídeo'));
+  assert.ok(htmlRes.body.includes('Com meu Avatar'));
+  assert.ok(htmlRes.body.includes('Só minha voz (sem aparecer)'));
+  assert.ok(htmlRes.body.includes('closedby="any"'));
   const scriptMatch = htmlRes.body.match(/<script>([\s\S]*?)<\/script>/);
   assert.ok(scriptMatch, 'DASHBOARD_HTML deve conter bloco <script>');
   assert.doesNotThrow(() => new Function(scriptMatch[1]), 'JS inline do dashboard deve compilar sem erros');
   assert.equal(/\besc\(/.test(scriptMatch[1]), false, 'Usar escHtml() e nunca esc() indefinido no dashboard');
   assert.equal((scriptMatch[1].match(/function splitSceneAtPlayhead/g) || []).length, 1, 'splitSceneAtPlayhead não deve estar duplicada');
+
+  const capsRes = await invoke('GET', '/api/capabilities');
+  assert.equal(capsRes.status, 200);
+  const caps = JSON.parse(capsRes.body);
+  assert.equal(typeof caps.heygenConfigured, 'boolean');
+  assert.equal(typeof caps.ffmpegAvailable, 'boolean');
+
+  const logoRes = await invoke('GET', '/api/assets/brand/dublo-mark-favicon.svg');
+  assert.equal(logoRes.status, 200);
+  assert.ok(logoRes.body.includes('<svg'));
+
+  const badClone = await invoke('POST', '/api/clone/start', { mode: 'modo-invalido' });
+  assert.equal(badClone.status, 400);
 
   const projRes = await invoke('GET', '/api/projects');
   assert.equal(projRes.status, 200);
@@ -492,6 +512,27 @@ test('dashboard handler responde HTML completo, APIs, nextStep e proteção de m
   assert.equal(brandsRes.status, 200);
   const brands = JSON.parse(brandsRes.body);
   assert.ok(Array.isArray(brands) && brands.length >= 4);
+
+  const tmpBrandId = `teste-brand-${Date.now()}`;
+  const tmpBrandFile = path.join(path.resolve('.'), 'brands', `${tmpBrandId}.json`);
+  try {
+    const createBrandRes = await invoke('POST', '/api/brands', {
+      id: tmpBrandId,
+      name: 'Marca Teste',
+      badge: 'TESTE',
+      series: 'SÉRIE',
+      audioPreset: 'editorial',
+      theme: { background: '#0d1117', foreground: '#eef3f8', accent: '#38bdf8', secondary: '#64748b' },
+      captionStyle: { variant: 'clean', maxWords: 3, maxChars: 22, fontSize: 50, uppercase: false },
+    });
+    assert.equal(createBrandRes.status, 200);
+    const createdBrand = JSON.parse(createBrandRes.body);
+    assert.equal(createdBrand.ok, true);
+    assert.equal(createdBrand.brand.id, tmpBrandId);
+    assert.ok(fs.existsSync(tmpBrandFile));
+  } finally {
+    fs.rmSync(tmpBrandFile, { force: true });
+  }
 
   // Proteção contra path traversal em /api/media/
   const badMedia = await invoke('GET', '/api/media/..%2F..%2F/exports/secret.mp4');
@@ -772,5 +813,57 @@ test('detectUserAiProvider prioriza CLI instalada do usuário sem exigir API key
     assert.equal(saved.punchIns.length, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('clone_video analisa referência, gera miniatura e cria projeto clonado storyboard', async () => {
+  const root = path.resolve('.');
+  const caps = getStudioCapabilities();
+  assert.equal(typeof caps.ffmpegAvailable, 'boolean');
+  assert.equal(slugifyTitle('Vídeo de Teste #01!'), 'video-de-teste-01');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-clone-test-'));
+  const sampleMp4 = path.join(tmpDir, 'ref-sample.mp4');
+  const testSlug = `teste-clone-${Date.now()}`;
+  const destDir = path.join(root, 'videos', testSlug);
+  let refDir = null;
+  try {
+    const gen = spawnSync('ffmpeg', [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-f', 'lavfi', '-i', 'testsrc2=size=360x640:rate=24:duration=1.5',
+      '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest',
+      sampleMp4,
+    ]);
+    assert.equal(gen.status, 0);
+
+    const analysis = analyzeReferenceVideo(root, {
+      filePath: sampleMp4,
+      skipTranscribe: true,
+    });
+    refDir = path.join(root, 'work', 'clone-inbox', analysis.refId);
+    assert.equal(analysis.ok, true);
+    assert.ok(analysis.duration >= 1.2);
+    assert.equal(analysis.width, 360);
+    assert.equal(analysis.height, 640);
+    assert.ok(analysis.thumbnail && analysis.thumbnail.startsWith('data:image/jpeg;base64,'));
+
+    const created = await createClonedProject(root, {
+      slug: testSlug,
+      refId: analysis.refId,
+      mode: 'storyboard',
+      brand: '7mova',
+      scriptText: 'Você quer gravar mais rápido sem perder qualidade? Com este fluxo você escolhe entre seu avatar ou só sua voz. Experimente no estúdio agora.',
+    }, () => {});
+
+    assert.equal(created.ok, true);
+    assert.equal(created.slug, testSlug);
+    assert.ok(fs.existsSync(path.join(destDir, 'index.html')));
+    assert.ok(fs.existsSync(path.join(destDir, 'referencia.json')));
+    assert.ok(fs.existsSync(path.join(destDir, 'roteiro-para-gravar.txt')));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    fs.rmSync(destDir, { recursive: true, force: true });
+    if (refDir) fs.rmSync(refDir, { recursive: true, force: true });
   }
 });

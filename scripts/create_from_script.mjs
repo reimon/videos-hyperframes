@@ -121,7 +121,8 @@ export function createProjectFromScript(root, { slug, scriptText, brand = 'kaike
     const ttsOut = JSON.parse(ttsRes.stdout);
     const wavPath = ttsOut.voices[0].file;
     const dur = Number(ttsOut.voices[0].durationSeconds);
-    const baseVid = path.join(dest, 'tts-base.mp4');
+    const baseVid = path.join(root, 'work', `tts-base-${cleanSlug}-${Date.now()}.mp4`);
+    fs.mkdirSync(path.dirname(baseVid), { recursive: true });
     const ff = spawnSync('ffmpeg', [
       '-y', '-hide_banner', '-loglevel', 'error',
       '-f', 'lavfi', '-i', `color=c=0x171b1a:s=1080x840:r=30:d=${dur}`,
@@ -130,9 +131,13 @@ export function createProjectFromScript(root, { slug, scriptText, brand = 'kaike
       '-c:a', 'aac', '-b:a', '192k', '-shortest', baseVid,
     ], { encoding: 'utf8' });
     fs.rmSync(dest, { recursive: true, force: true });
-    if (ff.status !== 0) throw new Error('Falha ao empacotar áudio TTS em vídeo.');
+    if (ff.status !== 0) {
+      fs.rmSync(baseVid, { force: true });
+      throw new Error('Falha ao empacotar áudio TTS em vídeo.');
+    }
     // Importa via fluxo padrão para gerar transcrição real ou estimativa
     const newRes = spawnSync(process.execPath, [path.join(root, 'scripts', 'studio.mjs'), 'new', cleanSlug, baseVid, ...(brand ? ['--brand', brand] : [])], { cwd: root, encoding: 'utf8' });
+    fs.rmSync(baseVid, { force: true });
     if (newRes.status !== 0) throw new Error(newRes.stderr || newRes.stdout || 'Falha ao criar projeto TTS.');
     fs.writeFileSync(path.join(dest, 'roteiro-para-gravar.txt'), cleanText + '\n');
     return { ok: true, slug: cleanSlug, mode: 'tts', duration: dur };

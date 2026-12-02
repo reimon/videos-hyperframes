@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-label="Dublo">
+  <!-- Frame traseiro 9:16 (camada de referência em aço frio) -->
+  <path d="M16 6H51V10.5H20.5V53.5H51V58H16V6Z" fill="#475569"/>
+  <!-- Aresta direita de sincronia em ciano elétrico -->
+  <rect x="49.5" y="6" width="4.5" height="52" fill="#38bdf8"/>
+  <rect x="52.5" y="6" width="1.5" height="52" fill="#7dd3fc" fill-opacity="0.7"/>
+  <!-- Monograma D sólido frontal com recorte interno 9:16 -->
+  <path fill-rule="evenodd" clip-rule="evenodd" d="M10 11H28.5C40.1 11 49.5 20.4 49.5 32C49.5 43.6 40.1 53 28.5 53H10V11ZM20.5 19.5V44.5H28.5V19.5H20.5Z" fill="#eef3f8"/>
+</svg>
