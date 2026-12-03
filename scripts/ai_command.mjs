@@ -1,12 +1,76 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { parseEnv } from 'node:util';
 import { saveProjectScenes, saveProjectCaptions, listProjectAssets } from './project_editor.mjs';
 
-const execFileAsync = promisify(execFile);
+function runCliCommand(bin, args, { cwd, timeout = 90000, maxBuffer = 4 * 1024 * 1024 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, {
+      cwd,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    let stdoutLen = 0;
+    let stderrLen = 0;
+    let settled = false;
+
+    const finishError = (err) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      reject(err);
+    };
+
+    const timer = timeout > 0
+      ? setTimeout(() => {
+          child.kill('SIGTERM');
+          finishError(new Error(`Tempo esgotado (${Math.round(timeout / 1000)}s) ao executar ${path.basename(bin)}.`));
+        }, timeout)
+      : null;
+
+    child.stdout.on('data', (chunk) => {
+      stdoutLen += chunk.length;
+      if (stdoutLen > maxBuffer) {
+        child.kill('SIGTERM');
+        finishError(new Error(`Limite de saída excedido ao executar ${path.basename(bin)}.`));
+        return;
+      }
+      stdoutChunks.push(chunk);
+    });
+
+    child.stderr.on('data', (chunk) => {
+      stderrLen += chunk.length;
+      if (stderrLen <= maxBuffer) {
+        stderrChunks.push(chunk);
+      }
+    });
+
+    child.on('error', (err) => {
+      finishError(err);
+    });
+
+    child.on('close', (code, signal) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      const stdout = Buffer.concat(stdoutChunks).toString('utf8');
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      if (code !== 0) {
+        const detail = (stderr || stdout || `código ${code ?? signal}`).trim().slice(0, 400);
+        const err = new Error(`Falha em ${path.basename(bin)}: ${detail}`);
+        err.code = code;
+        err.stdout = stdout;
+        err.stderr = stderr;
+        reject(err);
+        return;
+      }
+      resolve({ stdout, stderr });
+    });
+  });
+}
 
 const VALID_SCENE_TYPES = new Set([
   'hook', 'statement', 'list', 'flow', 'swap', 'paths', 'cta',
@@ -117,9 +181,11 @@ export function extractJsonFromAiOutput(rawText) {
   const tryParse = (candidate) => {
     const parsed = JSON.parse(candidate);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const hasPlanFields = ['summary', 'scenes', 'punchIns', 'keywords', 'actions', 'selectSceneIdx']
-        .some((k) => k in parsed);
-      if (!hasPlanFields) {
+      const hasKnownFields = [
+        'summary', 'scenes', 'punchIns', 'keywords', 'actions', 'selectSceneIdx',
+        'name', 'theme', 'badge', 'businessSummary', 'logoUrl', 'translatedText',
+      ].some((k) => k in parsed);
+      if (!hasKnownFields) {
         for (const wrapperKey of ['result', 'response', 'text', 'message', 'content', 'output']) {
           if (typeof parsed[wrapperKey] === 'string' && parsed[wrapperKey].trim()) {
             return extractJsonFromAiOutput(parsed[wrapperKey]);
@@ -154,7 +220,7 @@ export function extractJsonFromAiOutput(rawText) {
   throw new Error('Não foi possível extrair JSON válido da resposta da IA.');
 }
 
-async function callUserAiCli({ provider, systemInstruction, userPrompt, projectDir, execFn = execFileAsync }) {
+async function callUserAiCli({ provider, systemInstruction, userPrompt, projectDir, execFn = runCliCommand }) {
   const fullPrompt = `${systemInstruction}\n\nDADOS DO PROJETO E PEDIDO:\n${userPrompt}`;
   let args;
   if (provider.id === 'agy') {
@@ -168,10 +234,48 @@ async function callUserAiCli({ provider, systemInstruction, userPrompt, projectD
   }
   const { stdout } = await execFn(provider.bin, args, {
     cwd: projectDir,
-    timeout: 60000,
+    timeout: 90000,
     maxBuffer: 4 * 1024 * 1024,
   });
   return extractJsonFromAiOutput(stdout);
+}
+
+export async function runAiJsonPrompt({
+  cwd = process.cwd(),
+  systemInstruction,
+  userPrompt,
+  providerId = '',
+  generateFn = null,
+  execFn = runCliCommand,
+  providerOverride = undefined,
+}) {
+  const apiKey = resolveGeminiApiKey();
+  const provider = providerOverride !== undefined
+    ? providerOverride
+    : detectUserAiProvider({ apiKey, preferred: providerId || process.env.STUDIO_AI_PROVIDER || '' });
+
+  if (!generateFn && !provider) {
+    return { ok: false, mode: 'local', providerLabel: 'Modo Local', data: null };
+  }
+
+  if (generateFn) {
+    const data = await generateFn({ systemInstruction, userPrompt, provider });
+    return { ok: true, mode: provider?.id || 'custom', providerLabel: provider?.label || 'IA', data };
+  }
+
+  if (provider.id === 'gemini-api') {
+    const data = await callGeminiJson({ apiKey, systemInstruction, userPrompt });
+    return { ok: true, mode: 'gemini-api', providerLabel: provider.label, data };
+  }
+
+  const data = await callUserAiCli({
+    provider,
+    systemInstruction,
+    userPrompt,
+    projectDir: cwd,
+    execFn,
+  });
+  return { ok: true, mode: provider.id, providerLabel: provider.label, data };
 }
 
 async function callGeminiJson({ apiKey, systemInstruction, userPrompt, model = 'gemini-2.5-flash' }) {
@@ -281,7 +385,7 @@ export async function interpretNleCommand({
   selectedSceneIdx = 0,
   providerId = '',
   generateFn = null,
-  execFn = execFileAsync,
+  execFn = runCliCommand,
   providerOverride = undefined,
 }) {
   const vPath = path.join(projectDir, 'video.json');

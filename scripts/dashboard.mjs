@@ -7,10 +7,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { listBrands, saveBrand } from './brands.mjs';
+import { generateBrandFromUrl } from './brand_from_url.mjs';
+import {
+  loadOrCreateSession,
+  createNewSession,
+  saveSession,
+  getVoiceCapabilities,
+  transcribeMicAudioBuffer,
+  synthesizeVoicePtBr,
+  processSessionAttachment,
+  runBrandVoiceTurn,
+  saveSessionBrandKit,
+} from './brand_voice_session.mjs';
 import { runDoctor } from './doctor.mjs';
 import { detectStudioEdits } from './sync_studio.mjs';
 import { listProjectAssets, saveProjectScenes, saveProjectCaptions, getAudioWaveformBars, getVideoFilmstrip } from './project_editor.mjs';
-import { interpretNleCommand, detectUserAiProvider, listUserAiProviders } from './ai_command.mjs';
+import { interpretNleCommand, detectUserAiProvider, listUserAiProviders, runAiJsonPrompt } from './ai_command.mjs';
 import {
   listProjectMediaDetailed,
   listSharedLibrary,
@@ -21,6 +33,14 @@ import {
 import { createJob, getJob, attachSseClient, probeLocalPort } from './job_runner.mjs';
 import { listEditorialSources, createProjectFromScript } from './create_from_script.mjs';
 import { getStudioCapabilities, analyzeReferenceVideo } from './clone_video.mjs';
+import {
+  listReferences,
+  getReferenceById,
+  updateReferenceMeta,
+  deleteReference,
+  migrateLegacyCloneInbox,
+  getLibraryPaths,
+} from './reference_library.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -218,14 +238,8 @@ const MIME_MAP = {
   '.ttf': 'font/ttf',
 };
 
-function serveProjectFile(root, slug, relParts, req, res) {
-  if (!SLUG_RE.test(slug) || !relParts.length || relParts.some((p) => !p || p === '..' || p === '.')) {
-    sendJson(res, 400, { error: 'Parâmetros de mídia inválidos.' });
-    return;
-  }
-  const baseDir = path.resolve(root, 'videos', slug);
-  const filePath = path.resolve(baseDir, ...relParts);
-  if (!filePath.startsWith(baseDir + path.sep) || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+function serveStaticMediaFile(filePath, req, res) {
+  if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
     sendJson(res, 404, { error: 'Arquivo de mídia não encontrado.' });
     return;
   }
@@ -259,6 +273,20 @@ function serveProjectFile(root, slug, relParts, req, res) {
     'Accept-Ranges': 'bytes',
   });
   fs.createReadStream(filePath).pipe(res);
+}
+
+function serveProjectFile(root, slug, relParts, req, res) {
+  if (!SLUG_RE.test(slug) || !relParts.length || relParts.some((p) => !p || p === '..' || p === '.')) {
+    sendJson(res, 400, { error: 'Parâmetros de mídia inválidos.' });
+    return;
+  }
+  const baseDir = path.resolve(root, 'videos', slug);
+  const filePath = path.resolve(baseDir, ...relParts);
+  if (!filePath.startsWith(baseDir + path.sep)) {
+    sendJson(res, 404, { error: 'Arquivo de mídia não encontrado.' });
+    return;
+  }
+  serveStaticMediaFile(filePath, req, res);
 }
 
 function readBinaryBody(req, maxBytes = 350 * 1024 * 1024) {
@@ -366,12 +394,171 @@ export async function handleDashboardRequest(root, req, res) {
       }
       return;
     }
+    if (req.method === 'POST' && p === '/api/brands/from-url') {
+      const body = await readBody(req);
+      try {
+        const result = await generateBrandFromUrl(root, {
+          url: String(body.url ?? ''),
+          providerId: String(body.providerId ?? ''),
+        });
+        sendJson(res, 200, result);
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+    if (req.method === 'GET' && p.startsWith('/api/brands/logos/')) {
+      const fname = decodeURIComponent(p.slice('/api/brands/logos/'.length));
+      if (!/^[a-z0-9._-]+$/i.test(fname)) {
+        sendJson(res, 400, { error: 'Nome de logo inválido.' });
+        return;
+      }
+      const logosDir = path.resolve(root, 'brands', 'logos');
+      const filePath = path.resolve(logosDir, fname);
+      if (!filePath.startsWith(logosDir + path.sep) || !fs.existsSync(filePath)) {
+        sendJson(res, 404, { error: 'Logo não encontrada.' });
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      const mime = MIME_MAP[ext] || (ext === '.ico' ? 'image/x-icon' : 'application/octet-stream');
+      const buf = fs.readFileSync(filePath);
+      res.writeHead(200, { 'Content-Type': mime, 'Content-Length': buf.length, 'Cache-Control': 'public, max-age=86400' });
+      res.end(buf);
+      return;
+    }
+
+    // Rotas de Cadastro da Empresa por Voz
+    if (req.method === 'GET' && p === '/api/brand-voice/session') {
+      const sid = url.searchParams.get('id') || '';
+      const session = loadOrCreateSession(root, sid);
+      sendJson(res, 200, { ok: true, session, capabilities: getVoiceCapabilities() });
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/brand-voice/session/new') {
+      const session = createNewSession(root);
+      sendJson(res, 200, { ok: true, session });
+      return;
+    }
+    if (req.method === 'PATCH' && p === '/api/brand-voice/brand') {
+      const body = await readBody(req);
+      const session = loadOrCreateSession(root, body.sessionId || '');
+      if (body.brandDraft && typeof body.brandDraft === 'object') {
+        session.brandDraft = { ...session.brandDraft, ...body.brandDraft };
+        saveSession(root, session);
+      }
+      sendJson(res, 200, { ok: true, session });
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/brand-voice/save-brand') {
+      const body = await readBody(req);
+      const session = loadOrCreateSession(root, body.sessionId || '');
+      if (body.brandDraft && typeof body.brandDraft === 'object') {
+        session.brandDraft = { ...session.brandDraft, ...body.brandDraft };
+      }
+      try {
+        const brand = saveSessionBrandKit(root, session);
+        sendJson(res, 200, { ok: true, brand, brands: listBrands(root), session });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/brand-voice/stt') {
+      const ext = path.extname(decodeURIComponent(String(req.headers['x-filename'] || 'mic.webm'))) || '.webm';
+      const buf = await readBinaryBody(req, 30 * 1024 * 1024);
+      try {
+        const result = transcribeMicAudioBuffer(buf, ext);
+        sendJson(res, 200, result);
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/brand-voice/tts') {
+      const body = await readBody(req);
+      try {
+        const wavBuf = synthesizeVoicePtBr(String(body.text || ''), String(body.voice || 'Luciana'));
+        res.writeHead(200, {
+          'Content-Type': 'audio/wav',
+          'Content-Length': wavBuf.length,
+          'Cache-Control': 'no-store',
+        });
+        res.end(wavBuf);
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/brand-voice/turn') {
+      const body = await readBody(req);
+      const session = loadOrCreateSession(root, body.sessionId || '');
+      try {
+        const result = await runBrandVoiceTurn(root, session, {
+          userText: String(body.message || ''),
+          providerId: String(body.providerId || ''),
+        });
+        sendJson(res, 200, result);
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/brand-voice/attach') {
+      const ct = String(req.headers['content-type'] || '');
+      if (ct.includes('application/json')) {
+        const body = await readBody(req);
+        const session = loadOrCreateSession(root, body.sessionId || '');
+        try {
+          const result = await processSessionAttachment(root, session, {
+            url: String(body.url || ''),
+            providerId: String(body.providerId || ''),
+          });
+          sendJson(res, 200, { ...result, session });
+        } catch (err) {
+          sendJson(res, 400, { ok: false, error: err.message });
+        }
+        return;
+      }
+      const sid = decodeURIComponent(String(req.headers['x-session-id'] || ''));
+      const fileName = decodeURIComponent(String(req.headers['x-filename'] || 'anexo.bin'));
+      const buf = await readBinaryBody(req, 250 * 1024 * 1024);
+      const session = loadOrCreateSession(root, sid);
+      try {
+        const result = await processSessionAttachment(root, session, { fileName, buffer: buf });
+        sendJson(res, 200, { ...result, session });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+    if (req.method === 'GET' && p.startsWith('/api/brand-voice/attachment/')) {
+      const parts = p.slice('/api/brand-voice/attachment/'.length).split('/').map((s) => decodeURIComponent(s));
+      if (parts.length !== 2 || !/^[a-z0-9_-]+$/i.test(parts[0]) || !/^[a-z0-9._-]+$/i.test(parts[1])) {
+        sendJson(res, 400, { error: 'Parâmetros inválidos.' });
+        return;
+      }
+      const baseDir = path.resolve(root, 'work', 'brand-sessions', parts[0], 'attachments');
+      const filePath = path.resolve(baseDir, parts[1]);
+      if (!filePath.startsWith(baseDir + path.sep) || !fs.existsSync(filePath)) {
+        sendJson(res, 404, { error: 'Anexo não encontrado.' });
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      const mime = MIME_MAP[ext] || 'application/octet-stream';
+      const stat = fs.statSync(filePath);
+      res.writeHead(200, { 'Content-Type': mime, 'Content-Length': stat.size });
+      fs.createReadStream(filePath).pipe(res);
+      return;
+    }
     if (req.method === 'GET' && p === '/api/doctor') {
       sendJson(res, 200, runDoctor(root, { silent: true }));
       return;
     }
     if (req.method === 'GET' && p === '/api/capabilities') {
-      sendJson(res, 200, getStudioCapabilities());
+      sendJson(res, 200, {
+        ...getStudioCapabilities(),
+        aiProviders: listUserAiProviders().map(({ id, label }) => ({ id, label })),
+      });
       return;
     }
     if (req.method === 'GET' && p === '/api/library') {
@@ -383,6 +570,75 @@ export async function handleDashboardRequest(root, req, res) {
       return;
     }
 
+    // Rotas da Biblioteca de Vídeos de Referência
+    if (req.method === 'GET' && p === '/api/library/references') {
+      const data = listReferences(root, {
+        q: u.searchParams.get('q') || '',
+        platform: u.searchParams.get('platform') || 'all',
+        language: u.searchParams.get('language') || 'all',
+        used: u.searchParams.get('used') || 'all',
+        favorite: u.searchParams.get('favorite') === '1' || u.searchParams.get('favorite') === 'true',
+        tag: u.searchParams.get('tag') || '',
+      });
+      sendJson(res, 200, { ok: true, ...data });
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/library/references/migrate') {
+      const result = migrateLegacyCloneInbox(root, { removeMigrated: true });
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+    if (req.method === 'GET' && p.startsWith('/api/library/references/') && p.endsWith('/video')) {
+      const refId = decodeURIComponent(p.slice('/api/library/references/'.length, -'/video'.length));
+      const item = getReferenceById(root, refId);
+      if (!item?.videoPath) {
+        sendJson(res, 404, { error: 'Vídeo não encontrado na biblioteca.' });
+        return;
+      }
+      serveStaticMediaFile(item.videoPath, req, res);
+      return;
+    }
+    if (req.method === 'GET' && p.startsWith('/api/library/references/') && p.endsWith('/thumb')) {
+      const refId = decodeURIComponent(p.slice('/api/library/references/'.length, -'/thumb'.length));
+      const item = getReferenceById(root, refId);
+      const { libraryDir } = getLibraryPaths(root);
+      const thumbPath = item?.relDir && item?.thumbFile ? path.join(libraryDir, item.relDir, item.thumbFile) : null;
+      if (!thumbPath || !fs.existsSync(thumbPath)) {
+        sendJson(res, 404, { error: 'Miniatura não encontrada.' });
+        return;
+      }
+      serveStaticMediaFile(thumbPath, req, res);
+      return;
+    }
+    if (req.method === 'GET' && p.startsWith('/api/library/references/')) {
+      const refId = decodeURIComponent(p.slice('/api/library/references/'.length));
+      const item = getReferenceById(root, refId);
+      if (!item) {
+        sendJson(res, 404, { ok: false, error: 'Referência não encontrada.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, item });
+      return;
+    }
+    if ((req.method === 'PATCH' || req.method === 'POST') && p.startsWith('/api/library/references/')) {
+      const rawTail = p.slice('/api/library/references/'.length);
+      const refId = decodeURIComponent(rawTail.replace(/\/update$/, ''));
+      const body = await readBody(req);
+      const updated = updateReferenceMeta(root, refId, body);
+      if (!updated) {
+        sendJson(res, 404, { ok: false, error: 'Referência não encontrada.' });
+        return;
+      }
+      sendJson(res, 200, { ok: true, item: updated });
+      return;
+    }
+    if (req.method === 'DELETE' && p.startsWith('/api/library/references/')) {
+      const refId = decodeURIComponent(p.slice('/api/library/references/'.length));
+      const result = deleteReference(root, refId);
+      sendJson(res, result.ok ? 200 : 404, result);
+      return;
+    }
+
     // Rotas de Clonar Vídeo
     if (req.method === 'POST' && p === '/api/clone/analyze') {
       const body = await readBody(req);
@@ -391,6 +647,7 @@ export async function handleDashboardRequest(root, req, res) {
         filePath: String(body.filePath ?? ''),
         language: String(body.language ?? 'auto'),
         skipTranscribe: Boolean(body.skipTranscribe),
+        forceRefresh: Boolean(body.forceRefresh),
       });
       sendJson(res, 200, result);
       return;
@@ -424,6 +681,50 @@ export async function handleDashboardRequest(root, req, res) {
       const outPath = path.join(inboxDir, `voice-${Date.now()}${ext}`);
       fs.writeFileSync(outPath, buf);
       sendJson(res, 200, { ok: true, audioPath: outPath, fileName });
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/clone/translate') {
+      const body = await readBody(req);
+      const text = String(body.text ?? '').trim();
+      const targetLanguage = String(body.targetLanguage ?? 'Português (Brasil)').trim() || 'Português (Brasil)';
+      const providerId = String(body.providerId ?? '');
+      if (!text) {
+        sendJson(res, 400, { ok: false, error: 'Texto vazio para tradução.' });
+        return;
+      }
+      try {
+        const result = await runAiJsonPrompt({
+          cwd: root,
+          providerId,
+          systemInstruction:
+            `Você é um tradutor e adaptador de roteiros para vídeos curtos falados. ` +
+            `Traduza o roteiro fornecido para ${targetLanguage} com naturalidade oral, mantendo o ritmo, a intenção e a clareza da fala original, sem usar travessões e sem adicionar comentários. ` +
+            `Responda APENAS com JSON válido no formato {"translatedText":"..."}.`,
+          userPrompt: text,
+        });
+        if (!result.ok) {
+          sendJson(res, 400, {
+            ok: false,
+            error: 'Nenhuma IA configurada no computador. Configure Gemini, Claude ou Codex para traduzir.',
+          });
+          return;
+        }
+        const translatedText = String(result.data?.translatedText ?? result.data?.text ?? '').trim();
+        if (!translatedText) {
+          sendJson(res, 400, { ok: false, error: 'A IA não retornou o texto traduzido.' });
+          return;
+        }
+        if (body.refId) {
+          try {
+            updateReferenceMeta(root, String(body.refId), {
+              translation: { language: targetLanguage, text: translatedText },
+            });
+          } catch {}
+        }
+        sendJson(res, 200, { ok: true, translatedText, providerLabel: result.providerLabel });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
       return;
     }
     if (req.method === 'POST' && p === '/api/clone/start') {
@@ -500,6 +801,22 @@ export async function handleDashboardRequest(root, req, res) {
         return;
       }
       sendJson(res, 400, { error: 'Rota de mídia inválida.' });
+      return;
+    }
+    if (req.method === 'DELETE' && p.startsWith('/api/project/')) {
+      const slug = decodeURIComponent(p.slice('/api/project/'.length));
+      if (!SLUG_RE.test(slug)) {
+        sendJson(res, 400, { ok: false, error: 'Projeto inválido.' });
+        return;
+      }
+      const videosDir = path.resolve(root, 'videos');
+      const projDir = path.resolve(videosDir, slug);
+      if (!projDir.startsWith(videosDir + path.sep) || !fs.existsSync(projDir)) {
+        sendJson(res, 404, { ok: false, error: 'Projeto não encontrado.' });
+        return;
+      }
+      fs.rmSync(projDir, { recursive: true, force: true });
+      sendJson(res, 200, { ok: true, slug });
       return;
     }
     if (req.method === 'POST' && p.startsWith('/api/project/') && p.endsWith('/upload')) {
@@ -666,6 +983,12 @@ export function createDashboardServer(root = ROOT) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const mig = migrateLegacyCloneInbox(ROOT, { removeMigrated: true });
+    if (mig.migrated || mig.deduplicated) {
+      console.log(`Biblioteca de referências: ${mig.migrated} migrado(s), ${mig.deduplicated} duplicata(s) removida(s).`);
+    }
+  } catch {}
   const portIdx = process.argv.indexOf('--port');
   const port = portIdx !== -1 ? Number(process.argv[portIdx + 1]) : 4590;
   const server = createDashboardServer(ROOT);

@@ -44,6 +44,13 @@ export function validateBrand(brand, sourceLabel = 'brand') {
     captionStyle: brand.captionStyle && typeof brand.captionStyle === 'object' ? { ...brand.captionStyle } : null,
     motion: brand.motion && typeof brand.motion === 'object' ? { ...brand.motion } : null,
     fontFile: brand.fontFile ? String(brand.fontFile) : null,
+    siteUrl: brand.siteUrl ? String(brand.siteUrl).trim() : '',
+    logoFile: brand.logoFile ? String(brand.logoFile).trim() : '',
+    logoUrl: brand.logoUrl ? String(brand.logoUrl).trim() : '',
+    businessSummary: brand.businessSummary ? String(brand.businessSummary).trim() : '',
+    audience: brand.audience ? String(brand.audience).trim() : '',
+    tone: brand.tone ? String(brand.tone).trim() : '',
+    keywords: Array.isArray(brand.keywords) ? brand.keywords.map((k) => String(k).trim()).filter(Boolean) : [],
   };
 }
 
@@ -93,6 +100,13 @@ export function saveBrand(root, rawBrand) {
   if (brand.captionStyle) out.captionStyle = brand.captionStyle;
   if (brand.motion) out.motion = brand.motion;
   if (brand.fontFile) out.fontFile = brand.fontFile;
+  if (brand.siteUrl) out.siteUrl = brand.siteUrl;
+  if (brand.logoFile) out.logoFile = brand.logoFile;
+  if (brand.logoUrl) out.logoUrl = brand.logoUrl;
+  if (brand.businessSummary) out.businessSummary = brand.businessSummary;
+  if (brand.audience) out.audience = brand.audience;
+  if (brand.tone) out.tone = brand.tone;
+  if (brand.keywords?.length) out.keywords = brand.keywords;
   fs.writeFileSync(file, JSON.stringify(out, null, 2) + '\n');
   return brand;
 }

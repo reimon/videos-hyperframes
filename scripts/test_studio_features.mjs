@@ -19,6 +19,9 @@ import { createJob, attachSseClient } from './job_runner.mjs';
 import { listEditorialSources, createProjectFromScript } from './create_from_script.mjs';
 import { interpretNleCommand, detectUserAiProvider, listUserAiProviders, extractJsonFromAiOutput } from './ai_command.mjs';
 import { getStudioCapabilities, analyzeReferenceVideo, createClonedProject, slugifyTitle } from './clone_video.mjs';
+import { parseCanonicalUrl, listReferences, updateReferenceMeta, getReferenceById, deleteReference } from './reference_library.mjs';
+import { extractSiteSignals, generateBrandFromUrl } from './brand_from_url.mjs';
+import { createNewSession, loadOrCreateSession, runBrandVoiceTurn, saveSessionBrandKit, synthesizeVoicePtBr } from './brand_voice_session.mjs';
 
 function makeTempProject() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-studio-test-'));
@@ -826,7 +829,7 @@ test('clone_video analisa referência, gera miniatura e cria projeto clonado sto
   const sampleMp4 = path.join(tmpDir, 'ref-sample.mp4');
   const testSlug = `teste-clone-${Date.now()}`;
   const destDir = path.join(root, 'videos', testSlug);
-  let refDir = null;
+  let createdRefId = null;
   try {
     const gen = spawnSync('ffmpeg', [
       '-y', '-hide_banner', '-loglevel', 'error',
@@ -841,12 +844,31 @@ test('clone_video analisa referência, gera miniatura e cria projeto clonado sto
       filePath: sampleMp4,
       skipTranscribe: true,
     });
-    refDir = path.join(root, 'work', 'clone-inbox', analysis.refId);
+    createdRefId = analysis.refId;
     assert.equal(analysis.ok, true);
+    assert.equal(analysis.fromLibrary, false);
     assert.ok(analysis.duration >= 1.2);
     assert.equal(analysis.width, 360);
     assert.equal(analysis.height, 640);
     assert.ok(analysis.thumbnail && analysis.thumbnail.startsWith('data:image/jpeg;base64,'));
+
+    // Reenviar o mesmo arquivo deve retornar instantaneamente da biblioteca (deduplicação por hash)
+    const cached = analyzeReferenceVideo(root, {
+      filePath: sampleMp4,
+      skipTranscribe: true,
+    });
+    assert.equal(cached.ok, true);
+    assert.equal(cached.fromLibrary, true);
+    assert.equal(cached.refId, analysis.refId);
+
+    // Atualiza tags/notas/favorito na biblioteca
+    const updated = updateReferenceMeta(root, analysis.refId, {
+      tags: ['teste', 'dedupe'],
+      notes: 'Nota de teste',
+      favorite: true,
+    });
+    assert.equal(updated.favorite, true);
+    assert.deepEqual(updated.tags, ['teste', 'dedupe']);
 
     const created = await createClonedProject(root, {
       slug: testSlug,
@@ -861,9 +883,140 @@ test('clone_video analisa referência, gera miniatura e cria projeto clonado sto
     assert.ok(fs.existsSync(path.join(destDir, 'index.html')));
     assert.ok(fs.existsSync(path.join(destDir, 'referencia.json')));
     assert.ok(fs.existsSync(path.join(destDir, 'roteiro-para-gravar.txt')));
+
+    // Verifica rastreio de uso do projeto gerado
+    const afterUse = getReferenceById(root, analysis.refId);
+    assert.ok(afterUse.usedInProjects.some((u) => u.slug === testSlug && u.brand === '7mova'));
+
+    // Verifica busca na biblioteca e normalização de URLs
+    const found = listReferences(root, { tag: 'dedupe', used: 'used', favorite: true });
+    assert.ok(found.items.some((it) => it.refId === analysis.refId));
+
+    const ig1 = parseCanonicalUrl('https://www.instagram.com/reels/DgXu7ypyADn/?igsh=abc123');
+    const ig2 = parseCanonicalUrl('https://instagram.com/reel/DgXu7ypyADn');
+    assert.equal(ig1.canonicalKey, 'instagram:DgXu7ypyADn');
+    assert.equal(ig1.canonicalKey, ig2.canonicalKey);
+
+    const yt1 = parseCanonicalUrl('https://youtu.be/dQw4w9WgXcQ?si=xyz');
+    const yt2 = parseCanonicalUrl('https://www.youtube.com/shorts/dQw4w9WgXcQ');
+    assert.equal(yt1.canonicalKey, 'youtube:dQw4w9WgXcQ');
+    assert.equal(yt1.canonicalKey, yt2.canonicalKey);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
     fs.rmSync(destDir, { recursive: true, force: true });
-    if (refDir) fs.rmSync(refDir, { recursive: true, force: true });
+    if (createdRefId) deleteReference(root, createdRefId);
+  }
+});
+
+test('brand_from_url extrai sinais do site, baixa logo e gera Brand Kit via IA local', async () => {
+  const html = `<!doctype html><html><head>
+    <title>Norte Digital | Automação para Criadores</title>
+    <meta name="description" content="Plataforma de automação de conteúdo e vídeo para criadores.">
+    <meta name="theme-color" content="#0ea5e9">
+    <link rel="icon" href="/favicon.svg">
+  </head><body>
+    <header><img src="/assets/logo-norte.svg" class="site-logo" alt="Norte Digital Logo"></header>
+    <main><h1>Produza mais vídeos em menos tempo</h1><p>Ajudamos criadores a escalar produção.</p></main>
+  </body></html>`;
+
+  const signals = extractSiteSignals(html, 'https://nortedigital.example/sobre');
+  assert.equal(signals.themeColor, '#0ea5e9');
+  assert.equal(signals.logoCandidates[0].url, 'https://nortedigital.example/assets/logo-norte.svg');
+  assert.ok(signals.textSummary.includes('Produza mais vídeos'));
+
+  const fakeSvg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#0ea5e9"/></svg>');
+  const root = path.resolve('.');
+  const expectedLogo = path.join(root, 'brands', 'logos', 'norte-digital.svg');
+  try {
+    const res = await generateBrandFromUrl(root, {
+      url: 'nortedigital.example',
+      providerOverride: { id: 'claude', label: 'Claude Code', bin: '/usr/local/bin/claude' },
+      fetchFn: async (targetUrl) => {
+        if (String(targetUrl).endsWith('.svg')) {
+          return {
+            ok: true,
+            status: 200,
+            headers: new Headers({ 'content-type': 'image/svg+xml' }),
+            arrayBuffer: async () => fakeSvg,
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'text/html' }),
+          text: async () => html,
+        };
+      },
+      execFn: async () => ({
+        stdout: JSON.stringify({
+          id: 'norte-digital',
+          name: 'Norte Digital',
+          description: 'Visual moderno focado em criadores e automação.',
+          badge: 'NORTE',
+          series: 'AUTOMAÇÃO DE CONTEÚDO',
+          businessSummary: 'Plataforma que ajuda criadores a escalar vídeos com automação.',
+          audience: 'Criadores de conteúdo',
+          tone: 'Direto e prático',
+          keywords: ['automação', 'vídeos', 'criadores'],
+          audioPreset: 'dinamico',
+          logoUrl: 'https://nortedigital.example/assets/logo-norte.svg',
+          theme: { background: '#0b1120', foreground: '#f8fafc', accent: '#0ea5e9', secondary: '#64748b' },
+          captionStyle: { variant: 'clean', maxWords: 3, maxChars: 22, fontSize: 50, uppercase: false },
+        }),
+        stderr: '',
+      }),
+    });
+
+    assert.equal(res.ok, true);
+    assert.equal(res.provider.id, 'claude');
+    assert.equal(res.brand.id, 'norte-digital');
+    assert.equal(res.brand.logoFile, 'logos/norte-digital.svg');
+    assert.ok(res.brand.businessSummary.includes('criadores'));
+    assert.ok(fs.existsSync(expectedLogo));
+  } finally {
+    fs.rmSync(expectedLogo, { force: true });
+  }
+});
+
+test('brand_voice_session persiste conversa, atualiza Brand Kit e gera recomendação local', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dublo-voice-test-'));
+  try {
+    const s0 = createNewSession(tmpRoot);
+    assert.ok(s0.id.startsWith('sessao-'));
+    assert.equal(s0.messages.length, 1);
+
+    const turn1 = await runBrandVoiceTurn(tmpRoot, s0, {
+      userText: 'Sou da Veloce Tech, criamos sistemas de atendimento rápido para clínicas médicas.',
+      providerOverride: null,
+    });
+    assert.equal(turn1.ok, true);
+    assert.ok(turn1.session.brandDraft.businessSummary.includes('Veloce Tech'));
+
+    // Simula edição manual no painel e reabertura da sessão
+    turn1.session.brandDraft.name = 'Veloce Tech';
+    turn1.session.brandDraft.id = 'veloce-tech';
+    const turn2 = await runBrandVoiceTurn(tmpRoot, turn1.session, {
+      userText: 'Nosso público são donos de clínicas odontológicas e médicas que perdem pacientes no WhatsApp.',
+      providerOverride: null,
+    });
+    assert.equal(turn2.ok, true);
+    assert.ok(turn2.session.recommendation && turn2.session.recommendation.title);
+
+    const reloaded = loadOrCreateSession(tmpRoot, s0.id);
+    assert.equal(reloaded.brandDraft.name, 'Veloce Tech');
+    assert.ok(reloaded.messages.length >= 5);
+
+    const saved = saveSessionBrandKit(tmpRoot, reloaded);
+    assert.equal(saved.id, 'veloce-tech');
+    assert.ok(fs.existsSync(path.join(tmpRoot, 'brands', 'veloce-tech.json')));
+
+    // Valida síntese de fala local no macOS se `say` estiver disponível
+    if (fs.existsSync('/usr/bin/say')) {
+      const wav = synthesizeVoicePtBr('Teste rápido de voz da Dublo.');
+      assert.ok(Buffer.isBuffer(wav) && wav.length > 1000);
+      assert.equal(wav.subarray(0, 4).toString('ascii'), 'RIFF');
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });

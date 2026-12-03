@@ -13,10 +13,27 @@ import { draftScenesForProject } from './draft_scenes.mjs';
 import { build, groupWords } from './layout.mjs';
 import { recordBuildState } from './sync_studio.mjs';
 import { estimateCaptionsFromScript } from './create_from_script.mjs';
+import {
+  buildRefFolderRelDir,
+  computeBufferHash,
+  computeFileHash,
+  extractInfoJsonMetadata,
+  findReferenceByCanonicalKey,
+  findReferenceByHash,
+  findReferenceByUrl,
+  getLibraryPaths,
+  getReferenceById,
+  makeRefId,
+  parseCanonicalUrl,
+  readThumbnailDataUrl,
+  recordReferenceUsage,
+  updateReferenceMeta,
+  upsertReferenceItem,
+} from './reference_library.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const REF_ID_RE = /^ref-[a-z0-9-]+$/;
+const REF_ID_RE = /^[a-zA-Z0-9._-]+$/;
 
 const binCache = new Map();
 function cmdExists(bin) {
@@ -172,108 +189,206 @@ function transcribeAudioWithWhisper(audioOrVideoPath, workDir, language = 'auto'
   };
 }
 
-export function analyzeReferenceVideo(root, { url = '', filePath = '', fileBuffer = null, fileName = 'referencia.mp4', language = 'auto', skipTranscribe = false }) {
-  const inboxDir = path.join(root, 'work', 'clone-inbox');
-  fs.mkdirSync(inboxDir, { recursive: true });
-
-  const refId = `ref-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-  const refDir = path.join(inboxDir, refId);
-  fs.mkdirSync(refDir, { recursive: true });
-
-  let sourceVideoPath = '';
-  let sourceTitle = '';
-  let sourceKind = 'upload';
-
-  if (fileBuffer && fileBuffer.length > 0) {
-    const ext = path.extname(fileName || '.mp4').toLowerCase() || '.mp4';
-    sourceVideoPath = path.join(refDir, `source${ext}`);
-    fs.writeFileSync(sourceVideoPath, fileBuffer);
-    sourceTitle = path.basename(fileName, ext);
-    sourceKind = 'upload';
-  } else if (filePath && fs.existsSync(filePath)) {
-    const ext = path.extname(filePath).toLowerCase() || '.mp4';
-    sourceVideoPath = path.join(refDir, `source${ext}`);
-    fs.copyFileSync(filePath, sourceVideoPath);
-    sourceTitle = path.basename(filePath, ext);
-    sourceKind = 'local';
-  } else if (url && /^https?:\/\//i.test(url.trim())) {
-    sourceKind = 'url';
-    const dlScript = path.join(root, 'scripts', 'download_reference.py');
-    const dl = spawnSync('python3', [dlScript, url.trim(), '--dir', refDir, '--slug', 'source'], {
-      cwd: root,
-      encoding: 'utf8',
-      timeout: 180000,
-    });
-    if (dl.status !== 0) {
-      throw new Error(dl.stderr?.trim() || dl.stdout?.trim() || 'Não foi possível baixar o vídeo deste link. Tente baixar o arquivo e enviar diretamente.');
-    }
-    const mp4 = fs.readdirSync(refDir).find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f));
-    if (!mp4) throw new Error('O download terminou sem gerar um arquivo de vídeo.');
-    sourceVideoPath = path.join(refDir, mp4);
-    const infoJson = fs.readdirSync(refDir).find((f) => f.endsWith('.info.json'));
-    if (infoJson) {
-      try {
-        const meta = JSON.parse(fs.readFileSync(path.join(refDir, infoJson), 'utf8'));
-        sourceTitle = meta.title || meta.fulltitle || '';
-      } catch {}
-    }
-    if (!sourceTitle) sourceTitle = 'video-clonado';
-  } else {
-    throw new Error('Envie um arquivo de vídeo ou cole um link válido (Instagram, TikTok, YouTube).');
-  }
-
-  const probe = probeMedia(sourceVideoPath);
-  if (!probe.hasVideo && !probe.hasAudio) {
-    throw new Error('O arquivo enviado não contém vídeo nem áudio válido.');
-  }
-
-  const thumb = probe.hasVideo
-    ? extractThumbnailDataUrl(sourceVideoPath, path.join(refDir, 'thumb.jpg'))
-    : null;
-
-  let transcript = '';
-  let detectedLang = language;
-  let whisperWarning = null;
-
-  if (!skipTranscribe && probe.hasAudio) {
-    try {
-      const tr = transcribeAudioWithWhisper(sourceVideoPath, refDir, language);
-      transcript = tr.text;
-      detectedLang = tr.language;
-    } catch (err) {
-      whisperWarning = err.message;
-    }
-  }
-
-  const words = transcript ? transcript.split(/\s+/).filter(Boolean) : [];
-  const suggestedSlug = makeUniqueSlug(root, sourceTitle || words.slice(0, 4).join('-') || 'video-clonado');
-  const estimatedScenes = Math.max(2, Math.min(12, Math.round(Math.max(6, probe.duration) / 5.5)));
-
-  const meta = {
-    refId,
-    sourceKind,
-    sourceUrl: url ? url.trim() : null,
-    title: sourceTitle || suggestedSlug,
-    suggestedSlug,
-    duration: Number(probe.duration.toFixed(2)),
-    width: probe.width,
-    height: probe.height,
-    hasAudio: probe.hasAudio,
-    language: detectedLang,
-    transcript,
-    wordCount: words.length,
-    estimatedScenes,
-    videoPath: sourceVideoPath,
-    analyzedAt: new Date().toISOString(),
-  };
-  fs.writeFileSync(path.join(refDir, 'analysis.json'), JSON.stringify(meta, null, 2) + '\n');
-
+function formatLibraryAnalysisResponse(root, item, { fromLibrary = false, thumbnail = null, whisperWarning = null } = {}) {
+  const thumbDataUrl = thumbnail || readThumbnailDataUrl(root, item);
   return {
     ok: true,
-    ...meta,
-    thumbnail: thumb,
+    fromLibrary,
+    ...item,
+    thumbnail: thumbDataUrl || item.thumbUrl || null,
     whisperWarning,
   };
+}
+
+export function analyzeReferenceVideo(root, { url = '', filePath = '', fileBuffer = null, fileName = 'referencia.mp4', language = 'auto', skipTranscribe = false, forceRefresh = false }) {
+  const trimmedUrl = String(url || '').trim();
+
+  // 1. Deduplicação rápida ANTES de baixar ou copiar
+  if (!forceRefresh) {
+    if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
+      const cached = findReferenceByUrl(root, trimmedUrl);
+      if (cached) {
+        const touched = updateReferenceMeta(root, cached.refId, { touchLastUsed: true }) || cached;
+        return formatLibraryAnalysisResponse(root, touched, { fromLibrary: true });
+      }
+    } else if (fileBuffer && fileBuffer.length > 0) {
+      const hash = computeBufferHash(fileBuffer);
+      const cached = findReferenceByHash(root, hash);
+      if (cached) {
+        const touched = updateReferenceMeta(root, cached.refId, { touchLastUsed: true }) || cached;
+        return formatLibraryAnalysisResponse(root, touched, { fromLibrary: true });
+      }
+    } else if (filePath && fs.existsSync(filePath)) {
+      const hash = computeFileHash(filePath);
+      const cached = findReferenceByHash(root, hash);
+      if (cached) {
+        const touched = updateReferenceMeta(root, cached.refId, { touchLastUsed: true }) || cached;
+        return formatLibraryAnalysisResponse(root, touched, { fromLibrary: true });
+      }
+    }
+  }
+
+  // 2. Baixa/lê primeiro em pasta temporária para não poluir a biblioteca em caso de erro
+  const stagingRoot = path.join(root, 'work', 'clone-staging');
+  fs.mkdirSync(stagingRoot, { recursive: true });
+  const stageDir = path.join(stagingRoot, `stage-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  fs.mkdirSync(stageDir, { recursive: true });
+
+  try {
+    let stagedVideoPath = '';
+    let sourceTitle = '';
+    let sourceKind = 'upload';
+    let infoJsonPath = null;
+    let infoMeta = {};
+    const parsedUrl = trimmedUrl ? parseCanonicalUrl(trimmedUrl) : null;
+
+    if (fileBuffer && fileBuffer.length > 0) {
+      const ext = path.extname(fileName || '.mp4').toLowerCase() || '.mp4';
+      stagedVideoPath = path.join(stageDir, `source${ext}`);
+      fs.writeFileSync(stagedVideoPath, fileBuffer);
+      sourceTitle = path.basename(fileName, ext);
+      sourceKind = 'upload';
+    } else if (filePath && fs.existsSync(filePath)) {
+      const ext = path.extname(filePath).toLowerCase() || '.mp4';
+      stagedVideoPath = path.join(stageDir, `source${ext}`);
+      fs.copyFileSync(filePath, stagedVideoPath);
+      sourceTitle = path.basename(filePath, ext);
+      sourceKind = 'local';
+    } else if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
+      sourceKind = 'url';
+      const dlScript = path.join(root, 'scripts', 'download_reference.py');
+      const dl = spawnSync('python3', [dlScript, trimmedUrl, '--dir', stageDir, '--slug', 'source'], {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 180000,
+      });
+      if (dl.status !== 0) {
+        throw new Error(dl.stderr?.trim() || dl.stdout?.trim() || 'Não foi possível baixar o vídeo deste link. Tente baixar o arquivo e enviar diretamente.');
+      }
+      const mp4 = fs.readdirSync(stageDir).find((f) => /\.(mp4|mov|webm|mkv)$/i.test(f));
+      if (!mp4) throw new Error('O download terminou sem gerar um arquivo de vídeo.');
+      stagedVideoPath = path.join(stageDir, mp4);
+      const infoJson = fs.readdirSync(stageDir).find((f) => f.endsWith('.info.json'));
+      if (infoJson) {
+        infoJsonPath = path.join(stageDir, infoJson);
+        infoMeta = extractInfoJsonMetadata(infoJsonPath);
+        sourceTitle = infoMeta.title || '';
+      }
+      if (!sourceTitle) sourceTitle = 'video-clonado';
+    } else {
+      throw new Error('Envie um arquivo de vídeo ou cole um link válido (Instagram, TikTok, YouTube).');
+    }
+
+    const fileHash = computeFileHash(stagedVideoPath);
+    const fileSizeBytes = fs.statSync(stagedVideoPath).size;
+
+    const platform = infoMeta.platform || parsedUrl?.platform || (sourceKind === 'url' ? 'web' : 'upload');
+    const platformId = infoMeta.platformId || parsedUrl?.platformId || null;
+    const canonicalKey = platformId && platform !== 'upload'
+      ? `${platform}:${platformId}`
+      : (parsedUrl?.canonicalKey || `file:${fileHash.slice(0, 24)}`);
+
+    // 3. Deduplicação pós-download (para links encurtados ou redirecionados)
+    if (!forceRefresh) {
+      const existing = findReferenceByCanonicalKey(root, canonicalKey) || findReferenceByHash(root, fileHash);
+      if (existing) {
+        const touched = updateReferenceMeta(root, existing.refId, { touchLastUsed: true }) || existing;
+        return formatLibraryAnalysisResponse(root, touched, { fromLibrary: true });
+      }
+    }
+
+    const probe = probeMedia(stagedVideoPath);
+    if (!probe.hasVideo && !probe.hasAudio) {
+      throw new Error('O arquivo enviado não contém vídeo nem áudio válido.');
+    }
+
+    const refId = makeRefId({ platform, platformId, fileHash });
+    const relDir = buildRefFolderRelDir({
+      platform,
+      platformId,
+      authorHandle: infoMeta.authorHandle || infoMeta.author || '',
+      title: sourceTitle,
+      fileHash,
+    });
+    const { libraryDir } = getLibraryPaths(root);
+    const destDir = path.join(libraryDir, relDir);
+    fs.mkdirSync(destDir, { recursive: true });
+
+    const ext = path.extname(stagedVideoPath).toLowerCase() || '.mp4';
+    const videoFile = `source${ext}`;
+    const finalVideoPath = path.join(destDir, videoFile);
+    fs.copyFileSync(stagedVideoPath, finalVideoPath);
+
+    if (infoJsonPath && fs.existsSync(infoJsonPath)) {
+      fs.copyFileSync(infoJsonPath, path.join(destDir, 'source.info.json'));
+    }
+
+    const thumbPath = path.join(destDir, 'thumb.jpg');
+    const thumb = probe.hasVideo
+      ? extractThumbnailDataUrl(finalVideoPath, thumbPath)
+      : null;
+    const thumbFile = thumb && fs.existsSync(thumbPath) ? 'thumb.jpg' : null;
+
+    let transcript = '';
+    let detectedLang = language;
+    let whisperWarning = null;
+
+    if (!skipTranscribe && probe.hasAudio) {
+      try {
+        const tr = transcribeAudioWithWhisper(finalVideoPath, stageDir, language);
+        transcript = tr.text;
+        detectedLang = tr.language;
+        const rawJsonPath = path.join(stageDir, 'ref-audio.json');
+        if (fs.existsSync(rawJsonPath)) {
+          fs.copyFileSync(rawJsonPath, path.join(destDir, 'transcript.json'));
+        }
+      } catch (err) {
+        whisperWarning = err.message;
+      }
+    }
+
+    const words = transcript ? transcript.split(/\s+/).filter(Boolean) : [];
+    const suggestedSlug = makeUniqueSlug(root, sourceTitle || words.slice(0, 4).join('-') || 'video-clonado');
+    const estimatedScenes = Math.max(2, Math.min(12, Math.round(Math.max(6, probe.duration) / 5.5)));
+
+    const saved = upsertReferenceItem(root, {
+      refId,
+      canonicalKey,
+      platform,
+      platformId,
+      sourceKind,
+      sourceUrl: infoMeta.webpageUrl || parsedUrl?.canonicalUrl || (trimmedUrl || null),
+      fileHash,
+      fileSizeBytes,
+      relDir,
+      videoFile,
+      thumbFile,
+      title: sourceTitle || suggestedSlug,
+      suggestedSlug,
+      author: infoMeta.author || null,
+      authorHandle: infoMeta.authorHandle || null,
+      uploadDate: infoMeta.uploadDate || null,
+      metrics: infoMeta.metrics || { likes: null, comments: null, views: null },
+      duration: Number(probe.duration.toFixed(2)),
+      width: probe.width,
+      height: probe.height,
+      hasAudio: probe.hasAudio,
+      language: detectedLang,
+      transcript,
+      postCaption: infoMeta.postCaption || '',
+      wordCount: words.length,
+      estimatedScenes,
+      analyzedAt: new Date().toISOString(),
+    });
+
+    return formatLibraryAnalysisResponse(root, saved, {
+      fromLibrary: false,
+      thumbnail: thumb,
+      whisperWarning,
+    });
+  } finally {
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  }
 }
 
 async function generateHeyGenVoiceAudio({ text, voiceId, apiKey, outPath, speed = 1.0 }) {
@@ -487,11 +602,15 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
 
   let refMeta = null;
   if (refId && REF_ID_RE.test(refId)) {
-    const analysisPath = path.join(root, 'work', 'clone-inbox', refId, 'analysis.json');
-    if (fs.existsSync(analysisPath)) {
-      refMeta = JSON.parse(fs.readFileSync(analysisPath, 'utf8'));
-    }
+    refMeta = getReferenceById(root, refId);
   }
+  const markRefUsed = () => {
+    if (refMeta?.refId) {
+      try {
+        recordReferenceUsage(root, refMeta.refId, { slug, brand, mode });
+      } catch {}
+    }
+  };
 
   const heygenEnv = readConfigEnv(['heygen.env']);
   const heygenKey = process.env.HEYGEN_API_KEY || heygenEnv.HEYGEN_API_KEY || '';
@@ -563,6 +682,7 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
         recordBuildState(dest);
       }
       log('Vídeo com seu avatar concluído (100%)');
+      markRefUsed();
       return { ok: true, slug, mode: 'avatar' };
     }
 
@@ -579,16 +699,31 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
         outPath: voiceFile,
         speed,
       });
-      return buildFacelessProjectFromAudio(root, { slug, audioPath: voiceFile, scriptText, brand, refMeta, visualStyle: 'faceless', log });
+      const res = buildFacelessProjectFromAudio(root, { slug, audioPath: voiceFile, scriptText, brand, refMeta, visualStyle: 'faceless', log });
+      markRefUsed();
+      return res;
     }
 
     if (mode === 'voice-convert') {
       if (!heygenKey || !resolvedVoiceId) {
         throw new Error('Configure HEYGEN_API_KEY e HEYGEN_VOICE_ID em ~/.config/videos-hyperframes/heygen.env.');
       }
-      const refAudio = refMeta?.videoPath ? path.join(path.dirname(refMeta.videoPath), 'ref-audio.wav') : '';
+      let refAudio = refMeta?.videoPath ? path.join(path.dirname(refMeta.videoPath), 'ref-audio.wav') : '';
       if (!refAudio || !fs.existsSync(refAudio)) {
-        throw new Error('Áudio do vídeo de referência não encontrado. Analise o vídeo novamente antes de converter a voz.');
+        if (refMeta?.videoPath && fs.existsSync(refMeta.videoPath)) {
+          refAudio = path.join(workTmp, 'ref-audio.wav');
+          const ex = spawnSync('ffmpeg', [
+            '-y', '-hide_banner', '-loglevel', 'error',
+            '-i', refMeta.videoPath,
+            '-vn', '-ac', '1', '-ar', '16000',
+            refAudio,
+          ], { encoding: 'utf8', timeout: 60000 });
+          if (ex.status !== 0 || !fs.existsSync(refAudio)) {
+            throw new Error('Não foi possível extrair o áudio do vídeo de referência para conversão de voz.');
+          }
+        } else {
+          throw new Error('Áudio do vídeo de referência não encontrado. Analise o vídeo novamente antes de converter a voz.');
+        }
       }
       log('Convertendo o áudio original para a sua voz no HeyGen (25%)...');
       const converted = path.join(workTmp, 'converted-voice.wav');
@@ -598,7 +733,7 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
         apiKey: heygenKey,
         outPath: converted,
       });
-      return buildFacelessProjectFromAudio(root, {
+      const res = buildFacelessProjectFromAudio(root, {
         slug,
         audioPath: converted,
         scriptText: scriptText || refMeta.transcript || 'Narração convertida.',
@@ -607,6 +742,8 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
         visualStyle: 'faceless',
         log,
       });
+      markRefUsed();
+      return res;
     }
 
     if (mode === 'voice-gemini') {
@@ -630,7 +767,9 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
       if (!wavFile || !fs.existsSync(wavFile)) {
         throw new Error('Gemini TTS não retornou arquivo de áudio válido.');
       }
-      return buildFacelessProjectFromAudio(root, { slug, audioPath: wavFile, scriptText, brand, refMeta, visualStyle: 'faceless', log });
+      const res = buildFacelessProjectFromAudio(root, { slug, audioPath: wavFile, scriptText, brand, refMeta, visualStyle: 'faceless', log });
+      markRefUsed();
+      return res;
     }
 
     if (mode === 'voice-upload') {
@@ -638,7 +777,7 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
         throw new Error('Envie ou grave seu áudio de voz antes de criar o vídeo.');
       }
       log('Processando sua gravação de voz (25%)...');
-      return buildFacelessProjectFromAudio(root, {
+      const res = buildFacelessProjectFromAudio(root, {
         slug,
         audioPath: uploadedAudioPath,
         scriptText: scriptText || 'Narração própria.',
@@ -647,6 +786,8 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
         visualStyle: 'faceless',
         log,
       });
+      markRefUsed();
+      return res;
     }
 
     // Modo padrão: storyboard instantâneo (sem gastar créditos)
@@ -706,6 +847,7 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
     build(dest);
     recordBuildState(dest);
     log('Storyboard clonado pronto no estúdio (100%)');
+    markRefUsed();
 
     return { ok: true, slug, mode: 'storyboard', duration, sceneCount: draft.sceneCount };
   } finally {
