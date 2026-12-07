@@ -6,6 +6,7 @@ import { runAiJsonPrompt } from './ai_command.mjs';
 import { inspirationPromptBlock, getInspiration } from './inspirations.mjs';
 import { loadBrand } from './brands.mjs';
 import { generateCodeScene, loadRecipes, checkCodeScene, writeCodeSceneFile, sceneWords } from './code_scene.mjs';
+import { recordUsage } from './ai_usage.mjs';
 
 export const WORDS_PER_MINUTE = 145;
 export const PLAN_FILE = 'plano-estilo.json';
@@ -89,13 +90,15 @@ export async function writeScript({ root, tipo, tema = '', referencia = '', dura
   const voz = marca ? brandVoice(root, marca) : '';
   let erros = [];
   let last = null;
+  const uso = [];
   for (let tentativa = 1; tentativa <= 2; tentativa++) {
     const { system, user } = buildScriptPrompt({ tipo, tema: String(tema).slice(0, 1500), referencia, duracao: dur, voz, ajuste: String(ajuste).slice(0, 800), roteiroAtual, erros, inspiracao, receitas: receitas.length ? receitas : allRecipes.slice(0, 3) });
     const res = await runAiJsonPrompt({ cwd: root, systemInstruction: system, userPrompt: user, providerId, generateFn, providerOverride, timeoutMs: 180000, ...(execFn ? { execFn } : {}) });
+    if (res.usage) uso.push(res.usage);
     if (!res.ok) return { ok: false, error: 'Nenhuma IA conectada. Entre num CLI (Claude Code, Codex ou Gemini) para escrever o roteiro.' };
     const roteiro = normalizeScript(res.data, tipo);
     const check = checkScript(roteiro, dur);
-    last = { ok: true, roteiro, check, provider: res.providerLabel, tentativas: tentativa };
+    last = { ok: true, roteiro, check, provider: res.providerLabel, tentativas: tentativa, uso };
     if (check.ok) return last;
     erros = check.erros;
   }
@@ -177,6 +180,7 @@ export async function applyStylePlan(projectDir, { root, plano, providerId = '',
     const scene = { start: Number(sc.start), end: Number(sc.end) };
     let code = '', batidas = [], origem = 'receita';
     const gen = await generateCodeScene({ projectDir, root, scene, pedido, receitaId, inspiracaoSlug: tipo.inspiracao || '', providerId, generateFn, providerOverride }).catch((e) => ({ ok: false, error: e.message }));
+    if (gen.uso?.length) recordUsage(projectDir, `cenas sob medida: ${receitaId}`, gen.uso);
     if (gen.ok) { code = gen.code; batidas = gen.batidas ?? []; origem = 'ia'; viaIa++; }
     else {
       const rec = recipes.find((r) => r.id === receitaId) ?? recipes[0];
@@ -196,8 +200,98 @@ export async function applyStylePlan(projectDir, { root, plano, providerId = '',
   });
   for (const r of results) if (r) scenes[r.idx] = r.scene;
   c.scenes = scenes;
+  if (plano.layout === 'tela-cheia' || plano.layout === 'dividida') c.layout = { ...(c.layout ?? {}), mode: plano.layout === 'tela-cheia' ? 'tela-cheia' : undefined };
   c.tipo = { id: tipo.id, nome: tipo.nome, ...(tipo.inspiracao ? { inspiracao: tipo.inspiracao, autor: tipo.autor } : {}) };
   fs.writeFileSync(path.join(projectDir, 'video.json'), JSON.stringify(c, null, 2) + '\n');
   savePlan(projectDir, { ...plano, aplicado: true });
   return { trocadas: results.filter(Boolean).length, viaIa, total: scenes.length };
+}
+
+// ---------- Nova versão: mesmo conteúdo (voz, legendas, roteiro), outro tipo e/ou layout ----------
+const SKIP_COPY = new Set(['exports', '.hyperframes', 'work', 'cenas', 'custo.json', PLAN_FILE]);
+
+export function nextVersionSlug(root, slug) {
+  const base = slug.replace(/-v\d+$/, '');
+  for (let n = 2; n < 100; n++) {
+    const cand = `${base}-v${n}`;
+    if (!fs.existsSync(path.join(root, 'videos', cand))) return cand;
+  }
+  throw new Error('Versões demais deste vídeo.');
+}
+
+// Sem plano salvo (projeto antigo ou gravação), o roteiro sai das legendas: uma frase por bloco.
+export function roteiroFromCaptions(c) {
+  const text = (c.captions ?? []).map((cap) => (cap.words ?? []).map((w) => w.word).join(' ')).join(' ');
+  const frases = text.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
+  const blocos = [];
+  for (let i = 0; i < frases.length; i += 2) blocos.push({ fala: frases.slice(i, i + 2).join(' '), visual: '', receita: '' });
+  return { titulo: c.name ?? 'Vídeo', gancho: blocos[0]?.fala ?? '', blocos: blocos.slice(0, 12), revisar: [] };
+}
+
+export async function createNewVersion(root, { slug, tipo, layout = 'tela-cheia', providerId = '', log = () => {}, generateFn = null, providerOverride = undefined }) {
+  const src = path.join(root, 'videos', slug);
+  if (!fs.existsSync(path.join(src, 'video.json'))) throw new Error('Projeto de origem não encontrado.');
+  if (!tipo) throw new Error('Tipo de vídeo inválido.');
+  const novo = nextVersionSlug(root, slug);
+  const dest = path.join(root, 'videos', novo);
+  log(`Copiando ${slug} para ${novo}, sem tocar na versão original (10%)...`);
+  fs.cpSync(src, dest, { recursive: true, filter: (p) => !SKIP_COPY.has(path.relative(src, p).split(path.sep)[0]) });
+  for (const d of ['work', 'exports']) fs.mkdirSync(path.join(dest, d), { recursive: true });
+  const { copyLedger } = await import('./ai_usage.mjs');
+  copyLedger(src, dest, slug);
+  const vjPath = path.join(dest, 'video.json');
+  const c = JSON.parse(fs.readFileSync(vjPath, 'utf8'));
+  c.name = novo;
+  fs.writeFileSync(vjPath, JSON.stringify(c, null, 2) + '\n');
+  const metaPath = path.join(dest, 'meta.json');
+  if (fs.existsSync(metaPath)) {
+    const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+    meta.name = novo; meta.id = `video-${novo}`;
+    fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2) + '\n');
+  }
+  const planoAntigo = fs.existsSync(path.join(src, PLAN_FILE)) ? JSON.parse(fs.readFileSync(path.join(src, PLAN_FILE), 'utf8')) : null;
+  const { capC } = readProjectFull(dest);
+  const roteiro = planoAntigo?.roteiro ?? roteiroFromCaptions(capC);
+  // Rascunho sem voz: os tempos eram só estimativa; recalcula com o estimador atual a partir do roteiro.
+  const planoBase = fs.existsSync(path.join(dest, 'plano.json')) ? JSON.parse(fs.readFileSync(path.join(dest, 'plano.json'), 'utf8')) : {};
+  if (planoBase.mode === 'clone-storyboard' && roteiro.blocos?.length) {
+    const { estimateCaptionsFromScript } = await import('./create_from_script.mjs');
+    const est = estimateCaptionsFromScript(scriptText(roteiro));
+    const cc = JSON.parse(fs.readFileSync(vjPath, 'utf8'));
+    cc.captions = est.captions;
+    cc.duration = est.duration;
+    fs.writeFileSync(vjPath, JSON.stringify(cc, null, 2) + '\n');
+    fs.writeFileSync(path.join(dest, 'legendas.json'), JSON.stringify({ reviewed: false, language: 'pt-BR', captions: est.captions }, null, 2) + '\n');
+    fs.writeFileSync(path.join(dest, 'plano.json'), JSON.stringify({ ...planoBase, duration: est.duration }, null, 2) + '\n');
+    const { writeDirection } = await import('./direction.mjs');
+    writeDirection(dest);
+    log(`Tempos do rascunho recalculados: ${est.duration.toFixed(1)} s (20%)...`);
+  }
+  log('Refazendo o rascunho de cenas (25%)...');
+  const { draftScenesForProject } = await import('./draft_scenes.mjs');
+  draftScenesForProject(dest);
+  log(`Desenhando cenas no estilo ${tipo.nome} (35%)...`);
+  const semPessoa = layout === 'tela-cheia';
+  const st = await applyStylePlan(dest, { root, plano: { tipo, roteiro, layout, semPessoa, origem: slug }, providerId, log, generateFn, providerOverride });
+  const { build } = await import('./layout.mjs');
+  const { recordBuildState } = await import('./sync_studio.mjs');
+  build(dest);
+  recordBuildState(dest);
+  log(`Nova versão pronta: ${novo} (${st.trocadas} cenas sob medida) (100%)`);
+  return { ok: true, slug: novo, origem: slug, ...st };
+}
+
+// Modo CLI para o job do dashboard: node scripts/script_writer.mjs nova-versao <cfg.json>
+if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname && process.argv[2] === 'nova-versao') {
+  const cfgPath = process.argv[3];
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  fs.rmSync(cfgPath, { force: true });
+  const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  createNewVersion(root, { ...cfg, log: (m) => console.log(m) })
+    .then(async (res) => {
+      const { costSummary, formatCostSummary } = await import('./ai_usage.mjs');
+      console.log('Custo desta versão:\n' + formatCostSummary(costSummary(path.join(root, 'videos', res.slug), root)));
+      console.log('VERSION_RESULT=' + JSON.stringify(res));
+    })
+    .catch((e) => { console.error(e.message || String(e)); process.exit(1); });
 }

@@ -1,0 +1,79 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body><template><style>
+
+*{box-sizing:border-box}
+#root{position:relative;width:100%;height:100%;overflow:hidden;background:#171b1a}
+.top-panel{position:absolute;inset:0 0 auto;height:1080px;padding:60px 64px;background:#171b1a;overflow:hidden}
+.masthead{display:flex;justify-content:space-between;align-items:center;font-size:24px;font-weight:650;letter-spacing:3px;color:#a5c3b3;border-bottom:2px solid #414940;padding-bottom:28px}
+.masthead small{font-size:21px;letter-spacing:2px;color:#f4f0e6}
+.heading{position:absolute;top:236px;left:64px;right:64px}
+.heading h1{margin:0;font-size:114px;line-height:1.09;letter-spacing:-4.8px;font-weight:800}.title-line{display:block;width:100%;opacity:0}.accent{color:#eec66d}
+.subtitle{position:absolute;top:-70px;left:0;right:0;margin:0;font-size:23px;font-weight:700;letter-spacing:2.5px;line-height:1.4;color:#a5c3b3}
+.visual-clip{position:absolute;left:64px;right:64px;top:535px;height:350px}.visual-inner{width:100%;height:100%}
+.process{height:100%;display:grid;gap:22px;grid-template-rows:repeat(3,101px);position:relative}.process-line{display:none}
+.process-card{position:relative;min-width:0;height:101px;padding:16px 28px;background:rgba(165,195,179,.07);border:2px solid rgba(165,195,179,.4);border-radius:22px;overflow:hidden;opacity:0;display:grid;grid-template-columns:35px 1fr;column-gap:28px}
+.card-number{grid-row:1/3;align-self:center;font-size:25px;font-weight:750;color:#eec66d}
+.process-card h2{font-size:33px;letter-spacing:-.8px;margin:0;font-weight:650;line-height:1.2}.process-card p{font-size:20px;line-height:1.4;margin:0;color:#a5c3b3}
+.card-progress{position:absolute;left:91px;right:28px;bottom:9px;height:2px;background:#eec66d;transform-origin:left center}
+.words-panel,.stat-panel{padding:30px 36px;background:#252c28;border:2px solid #455346;border-radius:24px;height:316px;opacity:0}.eyebrow{font-size:23px;font-weight:700;letter-spacing:2px;margin:0 0 20px;color:#eec66d}
+.words-panel h2{font-size:63px;letter-spacing:-2px;line-height:1.15;margin:0 0 24px}.words-panel>p:last-child,.stat-panel>p:last-child{font-size:30px;line-height:1.4;margin:0;color:#f4f0e6}
+.comparison{display:flex;gap:22px;height:316px}.comparison-card{flex:1;min-width:0;padding:30px;background:#252c28;border:2px solid #455346;border-radius:24px;opacity:0}.comparison-card h2{font-size:42px;margin:0 0 20px;line-height:1.2;letter-spacing:-1px}.comparison-card>p:last-child{font-size:27px;line-height:1.4;margin:0}.stat-line{display:flex;gap:12px;font-size:98px;line-height:1.1;letter-spacing:-4px;font-weight:800;margin-bottom:10px;color:#eec66d}
+.footer-note{position:absolute;left:64px;right:64px;bottom:82px;font-size:26px;line-height:1.4;color:#a5c3b3}
+.lower-panel{position:absolute;left:0;right:0;top:1080px;bottom:0;background:#242d29;overflow:hidden}.lower-panel:after{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:#eec66d;z-index:6;pointer-events:none}
+.recording{position:absolute;inset:0;width:100%;height:100%}
+.placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background-image:radial-gradient(#4a584c 1.4px,transparent 1.4px);background-size:32px 32px}
+.viewfinder{width:140px;height:140px;border:2px solid #60725f;border-radius:32px;display:grid;place-items:center;margin-bottom:35px}.viewfinder svg{width:90px;height:90px;fill:none;stroke:#a5c3b3;stroke-width:4}
+.placeholder-title{font-size:65px;font-weight:700;letter-spacing:-2px;text-align:center;line-height:1.15;margin:0}.placeholder-title span{display:block;color:#a5c3b3}.placeholder-note{font-size:27px;color:#f4f0e6;margin:25px 0 0}.demo-label{position:absolute;bottom:66px;font-size:22px;letter-spacing:2px;color:#a5c3b3;margin:0}
+.caption{position:absolute;left:75px;right:110px;top:28px;min-height:82px;display:flex;justify-content:center;align-items:flex-start;z-index:5}.caption p{width:100%;margin:0;padding:12px 18px;background:#171b1a;border:2px solid rgba(165,195,179,.4);border-radius:14px;text-align:center;font-size:37px;font-weight:800;line-height:1.5;letter-spacing:-.6px;color:#f4f0e6}
+.hf-inline-highlight{--hf-highlight-scale:0;position:relative;display:inline;border-radius:4px;background-image:linear-gradient(#eec66d,#eec66d);background-repeat:no-repeat;background-size:calc(var(--hf-highlight-scale)*100%) 100%}
+.timeline-track{position:absolute;bottom:0;left:0;right:0;height:5px;background:#374139;z-index:8}.timeline-progress{height:100%;width:100%;background:#eec66d;transform-origin:left center}
+</style><div id="root" data-composition-id="split-screen" data-start="0" data-duration="10" data-width="1080" data-height="1920">
+<div class="top-panel"><div class="masthead"><span>VÍDEOS / MODELO 01</span><small>DEMONSTRAÇÃO</small></div><div class="heading"><h1><span id="title-0" class="title-line ">Sua fala</span><span id="title-1" class="title-line accent">ganha forma.</span></h1><p class="subtitle">Uma ideia por vez. No tempo da sua explicação.</p></div><section id="block-0" class="visual-clip clip" data-start="0" data-duration="10" data-track-index="2"><div id="block-0-inner" class="visual-inner"><div class="process"><div class="process-line" data-layout-ignore></div><article id="block-0-item-0" class="process-card"><div class="card-number">01</div><h2>Gravação</h2><p>Você explica sua ideia.</p><div class="card-progress" data-layout-ignore></div></article><article id="block-0-item-1" class="process-card"><div class="card-number">02</div><h2>Transcrição</h2><p>Cada palavra no seu tempo.</p><div class="card-progress" data-layout-ignore></div></article><article id="block-0-item-2" class="process-card"><div class="card-number">03</div><h2>Animação</h2><p>A cena acompanha a fala.</p><div class="card-progress" data-layout-ignore></div></article></div></div></section><p class="footer-note">Você explica. As cenas acompanham.</p></div>
+<div class="lower-panel"><div class="placeholder"><div class="viewfinder" data-layout-ignore><svg viewBox="0 0 120 120" aria-hidden="true"><rect x="20" y="33" width="62" height="54" rx="12"/><path d="M82 50l22-12v44L82 70"/></svg></div><p class="placeholder-title">Sua gravação<span>entra aqui.</span></p><p class="placeholder-note">Enquadramento aprovado como padrão.</p><p class="demo-label">DEMONSTRAÇÃO · VOZ SINTÉTICA</p></div><audio id="narration" src="assets/narracao-demo.wav" data-start="0" data-duration="9.046438" data-track-index="1" data-volume="1"></audio><div id="caption-group-0" class="caption clip" data-start="0" data-duration="2.22" data-track-index="20" data-track-kind="captions"><p><span id="caption-0-0" class="caption-word hf-inline-highlight">Primeiro,</span> <span id="caption-0-1" class="caption-word hf-inline-highlight">grave</span> <span id="caption-0-2" class="caption-word hf-inline-highlight">sua</span> <span id="caption-0-3" class="caption-word hf-inline-highlight">explicação.</span></p></div><div id="caption-group-1" class="caption clip" data-start="2.42" data-duration="2.08" data-track-index="20" data-track-kind="captions"><p><span id="caption-1-0" class="caption-word hf-inline-highlight">Depois,</span> <span id="caption-1-1" class="caption-word hf-inline-highlight">a</span> <span id="caption-1-2" class="caption-word hf-inline-highlight">transcrição</span> <span id="caption-1-3" class="caption-word hf-inline-highlight">marca</span></p></div><div id="caption-group-2" class="caption clip" data-start="4.5" data-duration="1.2000000000000002" data-track-index="20" data-track-kind="captions"><p><span id="caption-2-0" class="caption-word hf-inline-highlight">cada</span> <span id="caption-2-1" class="caption-word hf-inline-highlight">palavra.</span></p></div><div id="caption-group-3" class="caption clip" data-start="5.94" data-duration="1.1799999999999997" data-track-index="20" data-track-kind="captions"><p><span id="caption-3-0" class="caption-word hf-inline-highlight">Por</span> <span id="caption-3-1" class="caption-word hf-inline-highlight">fim,</span> <span id="caption-3-2" class="caption-word hf-inline-highlight">as</span> <span id="caption-3-3" class="caption-word hf-inline-highlight">cenas</span></p></div><div id="caption-group-4" class="caption clip" data-start="7.12" data-duration="1.7000000000000002" data-track-index="20" data-track-kind="captions"><p><span id="caption-4-0" class="caption-word hf-inline-highlight">acompanham</span> <span id="caption-4-1" class="caption-word hf-inline-highlight">sua</span> <span id="caption-4-2" class="caption-word hf-inline-highlight">fala.</span></p></div></div><div class="timeline-track" data-layout-ignore><div id="timeline-progress" class="timeline-progress"></div></div>
+</div><script>
+const tl=gsap.timeline({paused:true});
+tl.fromTo('#title-1',{y:22,opacity:0},{y:0,opacity:1,duration:0.45,ease:"power3.out",immediateRender:false},0.16999999999999998);
+tl.fromTo('#title-0',{y:22,opacity:0},{y:0,opacity:1,duration:0.45,ease:"power3.out",immediateRender:false},0.05);
+tl.fromTo("#block-0-item-0", {opacity:0,y:22}, {opacity:1,y:0,duration:0.45,ease:"power3.out",immediateRender:false, ...{}}, 0.66);
+tl.fromTo("#block-0-item-0 .card-progress",{scaleX:0},{scaleX:1,duration:0.7,ease:'power2.out',immediateRender:false},0.81);
+tl.fromTo("#block-0-item-1", {opacity:0,y:22}, {opacity:1,y:0,duration:0.45,ease:"power3.out",immediateRender:false, ...{}}, 3.42);
+tl.fromTo("#block-0-item-1 .card-progress",{scaleX:0},{scaleX:1,duration:0.7,ease:'power2.out',immediateRender:false},3.57);
+tl.fromTo("#block-0-item-2", {opacity:0,y:22}, {opacity:1,y:0,duration:0.45,ease:"power3.out",immediateRender:false, ...{}}, 6.86);
+tl.fromTo("#block-0-item-2 .card-progress",{scaleX:0},{scaleX:1,duration:0.7,ease:'power2.out',immediateRender:false},7.010000000000001);
+tl.set('#caption-0-0',{'--hf-highlight-scale':1,color:"#171b1a"},0);
+tl.set('#caption-0-0',{'--hf-highlight-scale':0,color:"#f4f0e6"},0.46);
+tl.set('#caption-0-1',{'--hf-highlight-scale':1,color:"#171b1a"},0.66);
+tl.set('#caption-0-1',{'--hf-highlight-scale':0,color:"#f4f0e6"},1.02);
+tl.set('#caption-0-2',{'--hf-highlight-scale':1,color:"#171b1a"},1.02);
+tl.set('#caption-0-2',{'--hf-highlight-scale':0,color:"#f4f0e6"},1.3);
+tl.set('#caption-0-3',{'--hf-highlight-scale':1,color:"#171b1a"},1.3);
+tl.set('#caption-0-3',{'--hf-highlight-scale':0,color:"#f4f0e6"},2.06);
+tl.set('#caption-1-0',{'--hf-highlight-scale':1,color:"#171b1a"},2.42);
+tl.set('#caption-1-0',{'--hf-highlight-scale':0,color:"#f4f0e6"},2.86);
+tl.set('#caption-1-1',{'--hf-highlight-scale':1,color:"#171b1a"},3.3);
+tl.set('#caption-1-1',{'--hf-highlight-scale':0,color:"#f4f0e6"},3.42);
+tl.set('#caption-1-2',{'--hf-highlight-scale':1,color:"#171b1a"},3.42);
+tl.set('#caption-1-2',{'--hf-highlight-scale':0,color:"#f4f0e6"},4.1);
+tl.set('#caption-1-3',{'--hf-highlight-scale':1,color:"#171b1a"},4.1);
+tl.set('#caption-1-3',{'--hf-highlight-scale':0,color:"#f4f0e6"},4.5);
+tl.set('#caption-2-0',{'--hf-highlight-scale':1,color:"#171b1a"},4.5);
+tl.set('#caption-2-0',{'--hf-highlight-scale':0,color:"#f4f0e6"},4.82);
+tl.set('#caption-2-1',{'--hf-highlight-scale':1,color:"#171b1a"},4.82);
+tl.set('#caption-2-1',{'--hf-highlight-scale':0,color:"#f4f0e6"},5.54);
+tl.set('#caption-3-0',{'--hf-highlight-scale':1,color:"#171b1a"},5.94);
+tl.set('#caption-3-0',{'--hf-highlight-scale':0,color:"#f4f0e6"},6.1);
+tl.set('#caption-3-1',{'--hf-highlight-scale':1,color:"#171b1a"},6.1);
+tl.set('#caption-3-1',{'--hf-highlight-scale':0,color:"#f4f0e6"},6.38);
+tl.set('#caption-3-2',{'--hf-highlight-scale':1,color:"#171b1a"},6.68);
+tl.set('#caption-3-2',{'--hf-highlight-scale':0,color:"#f4f0e6"},6.86);
+tl.set('#caption-3-3',{'--hf-highlight-scale':1,color:"#171b1a"},6.86);
+tl.set('#caption-3-3',{'--hf-highlight-scale':0,color:"#f4f0e6"},7.12);
+tl.set('#caption-4-0',{'--hf-highlight-scale':1,color:"#171b1a"},7.12);
+tl.set('#caption-4-0',{'--hf-highlight-scale':0,color:"#f4f0e6"},7.92);
+tl.set('#caption-4-1',{'--hf-highlight-scale':1,color:"#171b1a"},7.92);
+tl.set('#caption-4-1',{'--hf-highlight-scale':0,color:"#f4f0e6"},8.22);
+tl.set('#caption-4-2',{'--hf-highlight-scale':1,color:"#171b1a"},8.22);
+tl.set('#caption-4-2',{'--hf-highlight-scale':0,color:"#f4f0e6"},8.66);
+tl.fromTo('#timeline-progress',{scaleX:0},{scaleX:1,duration:10,ease:'none'},0);
+window.__timelines=window.__timelines||{};
+window.__timelines['split-screen']=tl;
+</script></template></body></html>

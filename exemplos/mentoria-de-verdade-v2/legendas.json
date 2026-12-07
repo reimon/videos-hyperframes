@@ -1,0 +1,661 @@
+{
+  "reviewed": false,
+  "language": "pt-BR",
+  "captions": [
+    {
+      "words": [
+        {
+          "word": "Você",
+          "start": 0.35,
+          "end": 0.676
+        },
+        {
+          "word": "tem",
+          "start": 0.676,
+          "end": 0.967
+        },
+        {
+          "word": "mentoria",
+          "start": 0.967,
+          "end": 1.434
+        },
+        {
+          "word": "marcada?",
+          "start": 1.434,
+          "end": 1.9
+        }
+      ],
+      "end": 1.9
+    },
+    {
+      "words": [
+        {
+          "word": "Então",
+          "start": 2.15,
+          "end": 2.511
+        },
+        {
+          "word": "tire",
+          "start": 2.511,
+          "end": 2.837
+        },
+        {
+          "word": "proveito",
+          "start": 2.837,
+          "end": 3.303
+        },
+        {
+          "word": "de",
+          "start": 3.303,
+          "end": 3.56
+        },
+        {
+          "word": "verdade.",
+          "start": 3.56,
+          "end": 4.026
+        }
+      ],
+      "end": 4.026
+    },
+    {
+      "words": [
+        {
+          "word": "Mentoria",
+          "start": 4.276,
+          "end": 4.742
+        },
+        {
+          "word": "não",
+          "start": 4.742,
+          "end": 5.033
+        },
+        {
+          "word": "é",
+          "start": 5.033,
+          "end": 5.254
+        },
+        {
+          "word": "aula",
+          "start": 5.254,
+          "end": 5.581
+        },
+        {
+          "word": "teórica",
+          "start": 5.581,
+          "end": 6.012
+        },
+        {
+          "word": "nem",
+          "start": 6.012,
+          "end": 6.303
+        },
+        {
+          "word": "terapia.",
+          "start": 6.303,
+          "end": 6.769
+        }
+      ],
+      "end": 6.769
+    },
+    {
+      "words": [
+        {
+          "word": "É",
+          "start": 7.019,
+          "end": 7.241
+        },
+        {
+          "word": "conversa",
+          "start": 7.241,
+          "end": 7.707
+        },
+        {
+          "word": "para",
+          "start": 7.707,
+          "end": 8.033
+        },
+        {
+          "word": "decidir",
+          "start": 8.033,
+          "end": 8.464
+        },
+        {
+          "word": "e",
+          "start": 8.464,
+          "end": 8.685
+        },
+        {
+          "word": "agir.",
+          "start": 8.685,
+          "end": 9.047
+        }
+      ],
+      "end": 9.047
+    },
+    {
+      "words": [
+        {
+          "word": "Primeiro,",
+          "start": 9.297,
+          "end": 9.798
+        },
+        {
+          "word": "chegue",
+          "start": 9.798,
+          "end": 10.194
+        },
+        {
+          "word": "com",
+          "start": 10.194,
+          "end": 10.485
+        },
+        {
+          "word": "uma",
+          "start": 10.485,
+          "end": 10.776
+        },
+        {
+          "word": "pergunta",
+          "start": 10.776,
+          "end": 11.243
+        },
+        {
+          "word": "específica.",
+          "start": 11.243,
+          "end": 11.814
+        }
+      ],
+      "end": 11.814
+    },
+    {
+      "words": [
+        {
+          "word": "\"Quero",
+          "start": 12.064,
+          "end": 12.46
+        },
+        {
+          "word": "conselhos",
+          "start": 12.46,
+          "end": 12.961
+        },
+        {
+          "word": "de",
+          "start": 12.961,
+          "end": 13.217
+        },
+        {
+          "word": "carreira\"",
+          "start": 13.217,
+          "end": 13.719
+        },
+        {
+          "word": "é",
+          "start": 13.719,
+          "end": 13.94
+        },
+        {
+          "word": "vago",
+          "start": 13.94,
+          "end": 14.266
+        },
+        {
+          "word": "demais.",
+          "start": 14.266,
+          "end": 14.697
+        }
+      ],
+      "end": 14.697
+    },
+    {
+      "words": [
+        {
+          "word": "Diga",
+          "start": 14.947,
+          "end": 15.273
+        },
+        {
+          "word": "o",
+          "start": 15.273,
+          "end": 15.495
+        },
+        {
+          "word": "que",
+          "start": 15.495,
+          "end": 15.786
+        },
+        {
+          "word": "você",
+          "start": 15.786,
+          "end": 16.112
+        },
+        {
+          "word": "quer",
+          "start": 16.112,
+          "end": 16.438
+        },
+        {
+          "word": "decidir.",
+          "start": 16.438,
+          "end": 16.904
+        }
+      ],
+      "end": 16.904
+    },
+    {
+      "words": [
+        {
+          "word": "Segundo,",
+          "start": 17.154,
+          "end": 17.621
+        },
+        {
+          "word": "leve",
+          "start": 17.621,
+          "end": 17.947
+        },
+        {
+          "word": "algo",
+          "start": 17.947,
+          "end": 18.273
+        },
+        {
+          "word": "concreto",
+          "start": 18.273,
+          "end": 18.739
+        },
+        {
+          "word": "para",
+          "start": 18.739,
+          "end": 19.066
+        },
+        {
+          "word": "o",
+          "start": 19.066,
+          "end": 19.287
+        },
+        {
+          "word": "mentor",
+          "start": 19.287,
+          "end": 19.683
+        },
+        {
+          "word": "reagir.",
+          "start": 19.683,
+          "end": 20.114
+        }
+      ],
+      "end": 20.114
+    },
+    {
+      "words": [
+        {
+          "word": "Um",
+          "start": 20.364,
+          "end": 20.62
+        },
+        {
+          "word": "rascunho,",
+          "start": 20.62,
+          "end": 21.122
+        },
+        {
+          "word": "um",
+          "start": 21.122,
+          "end": 21.378
+        },
+        {
+          "word": "plano,",
+          "start": 21.378,
+          "end": 21.774
+        },
+        {
+          "word": "uma",
+          "start": 21.774,
+          "end": 22.065
+        },
+        {
+          "word": "proposta.",
+          "start": 22.065,
+          "end": 22.566
+        }
+      ],
+      "end": 22.566
+    },
+    {
+      "words": [
+        {
+          "word": "Feedback",
+          "start": 22.816,
+          "end": 23.283
+        },
+        {
+          "word": "sobre",
+          "start": 23.283,
+          "end": 23.644
+        },
+        {
+          "word": "algo",
+          "start": 23.644,
+          "end": 23.97
+        },
+        {
+          "word": "real",
+          "start": 23.97,
+          "end": 24.296
+        },
+        {
+          "word": "vale",
+          "start": 24.296,
+          "end": 24.622
+        },
+        {
+          "word": "mais",
+          "start": 24.622,
+          "end": 24.949
+        },
+        {
+          "word": "que",
+          "start": 24.949,
+          "end": 25.24
+        },
+        {
+          "word": "conversa",
+          "start": 25.24,
+          "end": 25.706
+        },
+        {
+          "word": "genérica.",
+          "start": 25.706,
+          "end": 26.207
+        }
+      ],
+      "end": 26.207
+    },
+    {
+      "words": [
+        {
+          "word": "Terceiro,",
+          "start": 26.457,
+          "end": 26.958
+        },
+        {
+          "word": "saia",
+          "start": 26.958,
+          "end": 27.285
+        },
+        {
+          "word": "com",
+          "start": 27.285,
+          "end": 27.576
+        },
+        {
+          "word": "o",
+          "start": 27.576,
+          "end": 27.797
+        },
+        {
+          "word": "próximo",
+          "start": 27.797,
+          "end": 28.228
+        },
+        {
+          "word": "passo",
+          "start": 28.228,
+          "end": 28.589
+        },
+        {
+          "word": "combinado.",
+          "start": 28.589,
+          "end": 29.126
+        }
+      ],
+      "end": 29.126
+    },
+    {
+      "words": [
+        {
+          "word": "O",
+          "start": 29.376,
+          "end": 29.597
+        },
+        {
+          "word": "que",
+          "start": 29.597,
+          "end": 29.888
+        },
+        {
+          "word": "você",
+          "start": 29.888,
+          "end": 30.214
+        },
+        {
+          "word": "faz",
+          "start": 30.214,
+          "end": 30.506
+        },
+        {
+          "word": "até",
+          "start": 30.506,
+          "end": 30.797
+        },
+        {
+          "word": "o",
+          "start": 30.797,
+          "end": 31.018
+        },
+        {
+          "word": "próximo",
+          "start": 31.018,
+          "end": 31.449
+        },
+        {
+          "word": "encontro.",
+          "start": 31.449,
+          "end": 31.95
+        }
+      ],
+      "end": 31.95
+    },
+    {
+      "words": [
+        {
+          "word": "E",
+          "start": 32.2,
+          "end": 32.422
+        },
+        {
+          "word": "o",
+          "start": 32.422,
+          "end": 32.643
+        },
+        {
+          "word": "que",
+          "start": 32.643,
+          "end": 32.934
+        },
+        {
+          "word": "precisa",
+          "start": 32.934,
+          "end": 33.365
+        },
+        {
+          "word": "do",
+          "start": 33.365,
+          "end": 33.621
+        },
+        {
+          "word": "mentor.",
+          "start": 33.621,
+          "end": 34.053
+        }
+      ],
+      "end": 34.053
+    },
+    {
+      "words": [
+        {
+          "word": "É",
+          "start": 34.303,
+          "end": 34.524
+        },
+        {
+          "word": "como",
+          "start": 34.524,
+          "end": 34.85
+        },
+        {
+          "word": "mostrar",
+          "start": 34.85,
+          "end": 35.281
+        },
+        {
+          "word": "a",
+          "start": 35.281,
+          "end": 35.502
+        },
+        {
+          "word": "planta",
+          "start": 35.502,
+          "end": 35.899
+        },
+        {
+          "word": "da",
+          "start": 35.899,
+          "end": 36.155
+        },
+        {
+          "word": "casa",
+          "start": 36.155,
+          "end": 36.481
+        },
+        {
+          "word": "ao",
+          "start": 36.481,
+          "end": 36.737
+        },
+        {
+          "word": "arquiteto.",
+          "start": 36.737,
+          "end": 37.273
+        }
+      ],
+      "end": 37.273
+    },
+    {
+      "words": [
+        {
+          "word": "Com",
+          "start": 37.523,
+          "end": 37.815
+        },
+        {
+          "word": "algo",
+          "start": 37.815,
+          "end": 38.141
+        },
+        {
+          "word": "na",
+          "start": 38.141,
+          "end": 38.397
+        },
+        {
+          "word": "mesa,",
+          "start": 38.397,
+          "end": 38.758
+        },
+        {
+          "word": "a",
+          "start": 38.758,
+          "end": 38.979
+        },
+        {
+          "word": "ajuda",
+          "start": 38.979,
+          "end": 39.341
+        },
+        {
+          "word": "fica",
+          "start": 39.341,
+          "end": 39.667
+        },
+        {
+          "word": "concreta.",
+          "start": 39.667,
+          "end": 40.168
+        }
+      ],
+      "end": 40.168
+    },
+    {
+      "words": [
+        {
+          "word": "Pergunta",
+          "start": 40.418,
+          "end": 40.884
+        },
+        {
+          "word": "clara,",
+          "start": 40.884,
+          "end": 41.281
+        },
+        {
+          "word": "algo",
+          "start": 41.281,
+          "end": 41.607
+        },
+        {
+          "word": "concreto,",
+          "start": 41.607,
+          "end": 42.108
+        },
+        {
+          "word": "próximo",
+          "start": 42.108,
+          "end": 42.539
+        },
+        {
+          "word": "passo.",
+          "start": 42.539,
+          "end": 42.935
+        }
+      ],
+      "end": 42.935
+    },
+    {
+      "words": [
+        {
+          "word": "Salve",
+          "start": 43.185,
+          "end": 43.547
+        },
+        {
+          "word": "e",
+          "start": 43.547,
+          "end": 43.768
+        },
+        {
+          "word": "use",
+          "start": 43.768,
+          "end": 44.059
+        },
+        {
+          "word": "na",
+          "start": 44.059,
+          "end": 44.315
+        },
+        {
+          "word": "próxima",
+          "start": 44.315,
+          "end": 44.746
+        },
+        {
+          "word": "mentoria.",
+          "start": 44.746,
+          "end": 45.248
+        }
+      ],
+      "end": 45.248
+    }
+  ]
+}

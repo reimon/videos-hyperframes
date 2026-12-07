@@ -1451,3 +1451,53 @@ test('criar vídeo: tipos, roteirista e plano de estilo aplicado com fallback de
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('custo por vídeo, layout tela cheia e nova versão com outro tipo', async () => {
+  const { extractAiUsage } = await import('./ai_command.mjs');
+  const { recordUsage, costSummary, formatCostSummary } = await import('./ai_usage.mjs');
+  const { createNewVersion, nextVersionSlug, roteiroFromCaptions } = await import('./script_writer.mjs');
+  const { resolveVideoType } = await import('./inspirations.mjs');
+
+  const u = extractAiUsage('claude', JSON.stringify({ type: 'result', result: '{"code":"x"}', total_cost_usd: 0.1234, duration_ms: 4200, usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 50, output_tokens: 40 }, modelUsage: { 'claude-x': {} } }));
+  assert.equal(u.custoUsd, 0.1234);
+  assert.equal(u.tokensEntrada, 160);
+  assert.equal(u.modelo, 'claude-x');
+  assert.equal(extractAiUsage('codex', 'blah\ntokens used\n12,345\n').tokensTotal, 12345);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-versao-'));
+  try {
+    fs.mkdirSync(path.join(root, 'config'), { recursive: true });
+    for (const f of ['receitas-movimento.json', 'tipos-video.json', 'precos-api.json']) if (fs.existsSync(path.resolve('config', f))) fs.copyFileSync(path.resolve('config', f), path.join(root, 'config', f));
+    const { dir } = makeTempProject();
+    fs.mkdirSync(path.join(root, 'videos'), { recursive: true });
+    const src = path.join(root, 'videos', 'meu-video');
+    fs.renameSync(dir, src);
+    recordUsage(src, 'roteiro', [{ provider: 'claude', custoUsd: 0.2, tokensEntrada: 1000, tokensSaida: 50, cobranca: 'assinatura' }]);
+    recordUsage(src, 'cenas sob medida: x', { provider: 'claude', custoUsd: 0.3, cobranca: 'api' });
+    const sum = costSummary(src, root);
+    assert.equal(sum.ia.chamadas, 2);
+    assert.equal(sum.ia.custoUsd, 0.5);
+    assert.equal(sum.cobradoUsd, 0.3, 'só a chamada com chave de API é cobrada');
+    assert.equal(sum.ia.cobranca, 'misto');
+    assert.ok(formatCostSummary(sum).includes('Cobrado de fato: USD 0.30'));
+
+    assert.ok(roteiroFromCaptions(JSON.parse(fs.readFileSync(path.join(src, 'video.json'), 'utf8'))).blocos.length >= 1);
+    assert.equal(nextVersionSlug(root, 'meu-video'), 'meu-video-v2');
+    const tipo = resolveVideoType(root, { tipoId: 'tipografia' });
+    const res = await createNewVersion(root, { slug: 'meu-video', tipo, layout: 'tela-cheia', generateFn: async () => { throw new Error('sem IA'); }, providerOverride: { id: 'fake', label: 'fake' } });
+    assert.equal(res.slug, 'meu-video-v2');
+    assert.ok(fs.existsSync(path.join(src, 'video.json')), 'a versão original continua');
+    const v2 = JSON.parse(fs.readFileSync(path.join(root, 'videos', 'meu-video-v2', 'video.json'), 'utf8'));
+    assert.equal(v2.name, 'meu-video-v2');
+    assert.equal(v2.layout.mode, 'tela-cheia');
+    assert.equal(v2.tipo.id, 'tipografia');
+    assert.ok(v2.scenes.some((s) => s.type === 'codigo'));
+    assert.ok(!v2.scenes.some((s) => s.type === 'person-kinetic'));
+    const html = fs.readFileSync(path.join(root, 'videos', 'meu-video-v2', 'index.html'), 'utf8');
+    assert.ok(html.includes('#upper-shell{top:300px}'));
+    assert.equal(nextVersionSlug(root, 'meu-video-v2'), 'meu-video-v3');
+    assert.ok(costSummary(path.join(root, 'videos', 'meu-video-v2'), root).herdadoUsd >= 0.5);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

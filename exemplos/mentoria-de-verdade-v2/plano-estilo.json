@@ -1,0 +1,67 @@
+{
+  "tipo": {
+    "id": "lousa",
+    "nome": "Explicação na lousa",
+    "tom": "didático e calmo, uma ideia por frase",
+    "estrutura": "pergunta curiosa, explicação em 3 passos simples, exemplo do dia a dia, fechamento com a ideia central",
+    "receitas": [
+      "linha-etapas",
+      "forma-unica"
+    ],
+    "inspiracao": "stokebuilder-356793",
+    "autor": "stokebuilder"
+  },
+  "roteiro": {
+    "titulo": "Como aproveitar de verdade uma mentoria",
+    "gancho": "Você tem mentoria marcada? Então tire proveito de verdade.",
+    "blocos": [
+      {
+        "fala": "Você tem mentoria marcada? Então tire proveito de verdade.",
+        "visual": "Na lousa de papel quente, um ponto de interrogação desenhado a giz escuro se transforma devagar em uma lâmpada com contorno terracota.",
+        "receita": "forma-unica"
+      },
+      {
+        "fala": "Mentoria não é aula teórica nem terapia. É conversa para decidir e agir.",
+        "visual": "Um quadro-negro em miniatura e um divã em traço simples são riscados à mão, e a forma restante vira uma seta terracota apontando para frente.",
+        "receita": "forma-unica"
+      },
+      {
+        "fala": "Primeiro, chegue com uma pergunta específica. \"Quero conselhos de carreira\" é vago demais. Diga o que você quer decidir.",
+        "visual": "Uma linha do tempo é desenhada da esquerda para a direita e, na etapa 1, uma nuvem rabiscada com a frase vaga encolhe até virar uma etiqueta nítida escrita DECIDIR.",
+        "receita": "linha-etapas"
+      },
+      {
+        "fala": "Segundo, leve algo concreto para o mentor reagir. Um rascunho, um plano, uma proposta. Feedback sobre algo real vale mais que conversa genérica.",
+        "visual": "A linha avança até a etapa 2, onde surgem três folhas desenhadas a traço, rascunho, plano e proposta, cada uma recebendo uma marca terracota de anotação.",
+        "receita": "linha-etapas"
+      },
+      {
+        "fala": "Terceiro, saia com o próximo passo combinado. O que você faz até o próximo encontro. E o que precisa do mentor.",
+        "visual": "Na etapa 3, a linha chega a um calendário desenhado à mão com duas caixas de seleção, uma escrita VOCÊ e outra MENTOR, marcadas em terracota no ritmo da fala.",
+        "receita": "linha-etapas"
+      },
+      {
+        "fala": "É como mostrar a planta da casa ao arquiteto. Com algo na mesa, a ajuda fica concreta.",
+        "visual": "Um retângulo simples se desdobra em uma planta baixa de casa e recebe traços de correção em terracota, como mãos ajustando o desenho.",
+        "receita": "forma-unica"
+      },
+      {
+        "fala": "Pergunta clara, algo concreto, próximo passo. Salve e use na próxima mentoria.",
+        "visual": "As três etapas da linha do tempo se recolhem em uma lista curta de três palavras escuras, com a última sublinhada em terracota.",
+        "receita": "linha-etapas"
+      }
+    ],
+    "revisar": [
+      "Os três hábitos vêm da base de pesquisa citada (guias de universidades e da AACR). Confirme a redação e a atribuição se a fonte for citada na tela ou na legenda.",
+      "A analogia da planta da casa com o arquiteto não está na base de pesquisa. É um exemplo ilustrativo e pode ser trocada.",
+      "A frase 'mentoria não é aula teórica nem terapia' foi resumida a partir da base. Confira se o sentido está mantido.",
+      "Veja se a chamada final 'Salve e use na próxima mentoria' combina com a voz Editorial Claro e com o canal.",
+      "O roteiro tem cerca de 111 palavras. Cronometre a narração real para confirmar que fica perto de 45 segundos."
+    ]
+  },
+  "layout": "tela-cheia",
+  "semPessoa": true,
+  "origem": "mentoria-de-verdade",
+  "aplicado": true,
+  "salvoEm": "2026-12-07T14:42:37.753Z"
+}

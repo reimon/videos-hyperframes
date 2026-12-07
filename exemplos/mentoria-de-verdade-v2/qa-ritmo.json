@@ -1,0 +1,56 @@
+{
+  "project": "mentoria-de-verdade-v2",
+  "duration": 46.1,
+  "sceneCount": 9,
+  "uniqueSceneTypes": [
+    "hook",
+    "codigo",
+    "list",
+    "statement",
+    "cta"
+  ],
+  "maxConsecutiveSameType": 1,
+  "visualBeats": 62,
+  "beatsPerMin": 80.7,
+  "punchIns": 8,
+  "beatSource": "fala",
+  "bpm": null,
+  "onBeatPct": 96,
+  "offBeat": [
+    {
+      "t": 6.43,
+      "kind": "punch",
+      "label": "zoom 1.08",
+      "beat": 6.303,
+      "dist": 0.127
+    },
+    {
+      "t": 11.45,
+      "kind": "punch",
+      "label": "zoom 1.1",
+      "beat": 11.243,
+      "dist": 0.207
+    },
+    {
+      "t": 28.81,
+      "kind": "item",
+      "label": "sob medida",
+      "beat": 28.589,
+      "dist": 0.221
+    }
+  ],
+  "firstChangeSec": 0.25,
+  "avgGapSec": 0.74,
+  "maxGap": {
+    "from": 22.51,
+    "to": 25.31,
+    "span": 2.8
+  },
+  "longGaps": [],
+  "safeZoneStatus": "ok",
+  "safeZoneNotes": [
+    "Enquadramento ainda não calibrado com frame:auto (rode npm run frame:auto -- <projeto>)."
+  ],
+  "warnings": [],
+  "pass": true
+}

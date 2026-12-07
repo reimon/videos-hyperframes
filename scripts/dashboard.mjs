@@ -27,6 +27,7 @@ import { loadRecipes, CODE_SCENE_RUNTIME, CONTRACT_TEXT, checkCodeScene, generat
 import { loadBeatGrid } from './beat_grid.mjs';
 import { listInspirations, syncInspirations, getInspiration, CATEGORY_LABELS, listVideoTypes, resolveVideoType } from './inspirations.mjs';
 import { writeScript, savePlan, PLAN_FILE, scriptText as roteiroTexto } from './script_writer.mjs';
+import { costSummary, recordUsage, copyLedger } from './ai_usage.mjs';
 import {
   listProjectMediaDetailed,
   listSharedLibrary,
@@ -211,6 +212,7 @@ function getProjectDetail(root, slug) {
     aiProviderLabel: aiProvider?.label || 'Modo Local',
     aiProviders,
     beatGrid: (() => { try { return loadBeatGrid(dir); } catch { return null; } })(),
+    custo: (() => { try { return costSummary(dir, root); } catch { return null; } })(),
     planoEstilo: (() => { const pl = readJsonSafe(path.join(dir, PLAN_FILE)); return pl ? { tipo: pl.tipo?.nome ?? '', aplicado: Boolean(pl.aplicado), titulo: pl.roteiro?.titulo ?? '' } : null; })(),
     codeScenes: Object.fromEntries((video?.scenes ?? []).filter((sc) => sc?.type === 'codigo' && sc.src).flatMap((sc) => { try { return [[sc.src, readCodeSceneFile(dir, sc.src)]]; } catch { return []; } })),
     qaRhythm: readJsonSafe(path.join(dir, 'qa-ritmo.json')),
@@ -821,7 +823,7 @@ export async function handleDashboardRequest(root, req, res) {
           sendJson(res, 400, { ok: false, error: 'Tipo de vídeo ou roteiro inválido.' });
           return;
         }
-        estilo = { tipo, roteiro: body.estilo.roteiro };
+        estilo = { tipo, roteiro: body.estilo.roteiro, layout: ['tela-cheia', 'dividida'].includes(body.estilo.layout) ? body.estilo.layout : '', usoRoteiro: Array.isArray(body.estilo.usoRoteiro) ? body.estilo.usoRoteiro.slice(0, 6) : [] };
       }
       fs.writeFileSync(cfgPath, JSON.stringify({ ...body, mode, estilo }, null, 2));
       const job = createJob({
@@ -993,6 +995,24 @@ export async function handleDashboardRequest(root, req, res) {
       }
       return;
     }
+    const versionMatch = req.method === 'POST' && /^\/api\/project\/([^/]+)\/nova-versao$/.exec(p);
+    if (versionMatch) {
+      const slug = decodeURIComponent(versionMatch[1]);
+      const body = await readBody(req);
+      const tipo = resolveVideoType(root, { tipoId: String(body.tipoId ?? ''), inspiracaoSlug: String(body.inspiracaoSlug ?? '') });
+      const layout = body.layout === 'dividida' ? 'dividida' : 'tela-cheia';
+      if (!SLUG_RE.test(slug) || !fs.existsSync(path.join(root, 'videos', slug, 'video.json')) || !tipo) {
+        sendJson(res, 400, { ok: false, error: 'Projeto ou tipo de vídeo inválido.' });
+        return;
+      }
+      const cfgDir = path.join(root, 'work', 'clone-jobs');
+      fs.mkdirSync(cfgDir, { recursive: true });
+      const cfgPath = path.join(cfgDir, `versao-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`);
+      fs.writeFileSync(cfgPath, JSON.stringify({ slug, tipo, layout, providerId: String(body.providerId ?? '') }));
+      const job = createJob({ label: `nova-versao:${slug}`, command: process.execPath, args: [path.join(root, 'scripts', 'script_writer.mjs'), 'nova-versao', cfgPath], cwd: root });
+      sendJson(res, 200, { ok: true, jobId: job.id });
+      return;
+    }
     const planMatch = req.method === 'POST' && /^\/api\/project\/([^/]+)\/plano-estilo$/.exec(p);
     if (planMatch) {
       const slug = decodeURIComponent(planMatch[1]);
@@ -1051,7 +1071,7 @@ export async function handleDashboardRequest(root, req, res) {
         } else if (codeSceneMatch[2] === 'check') {
           sendJson(res, 200, checkCodeScene(projectDir, body.scene ?? {}, String(body.code ?? '')));
         } else {
-          sendJson(res, 200, await generateCodeScene({
+          const genRes = await generateCodeScene({
             projectDir,
             root,
             scene: body.scene ?? {},
@@ -1061,7 +1081,9 @@ export async function handleDashboardRequest(root, req, res) {
             ajuste: String(body.ajuste ?? '').slice(0, 1000),
             codigoAtual: String(body.codigoAtual ?? '').slice(0, 24000),
             providerId: String(body.providerId ?? ''),
-          }));
+          });
+          if (genRes.uso?.length) recordUsage(projectDir, 'cenas sob medida: editor', genRes.uso);
+          sendJson(res, 200, genRes);
         }
       } catch (e) {
         sendJson(res, 400, { ok: false, error: e.message });

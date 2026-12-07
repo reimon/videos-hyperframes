@@ -237,7 +237,34 @@ async function callUserAiCli({ provider, systemInstruction, userPrompt, projectD
     timeout: timeoutMs,
     maxBuffer: 4 * 1024 * 1024,
   });
-  return extractJsonFromAiOutput(stdout);
+  return { data: extractJsonFromAiOutput(stdout), usage: extractAiUsage(provider.id, stdout) };
+}
+
+// Uso e custo de uma chamada, quando a CLI informa (Claude: total_cost_usd e usage; Codex: "tokens used").
+// O custo da CLI do Claude é o preço de tabela da API: só é cobrado de fato quando a CLI usa chave de API;
+// com login de assinatura, consome o limite do plano.
+export function extractAiUsage(providerId, stdout) {
+  const text = String(stdout || '');
+  const billing = process.env.ANTHROPIC_API_KEY ? 'api' : 'assinatura';
+  try {
+    const env = JSON.parse(text.trim());
+    if (env && typeof env === 'object' && ('total_cost_usd' in env || env.usage)) {
+      const u = env.usage || {};
+      const model = env.modelUsage ? Object.keys(env.modelUsage)[0] : '';
+      return {
+        provider: providerId,
+        modelo: model || '',
+        custoUsd: Number(env.total_cost_usd) || 0,
+        tokensEntrada: (Number(u.input_tokens) || 0) + (Number(u.cache_creation_input_tokens) || 0) + (Number(u.cache_read_input_tokens) || 0),
+        tokensSaida: Number(u.output_tokens) || 0,
+        segundos: Math.round((Number(env.duration_ms) || 0) / 100) / 10,
+        cobranca: providerId === 'claude' ? billing : 'assinatura',
+      };
+    }
+  } catch {}
+  const m = text.match(/tokens used\s*[:\n]?\s*([\d.,]+)/i);
+  if (m) return { provider: providerId, modelo: '', custoUsd: null, tokensEntrada: null, tokensSaida: null, tokensTotal: Number(m[1].replace(/[.,]/g, '')), cobranca: 'assinatura' };
+  return { provider: providerId, modelo: '', custoUsd: null, cobranca: 'desconhecida' };
 }
 
 export async function runAiJsonPrompt({
@@ -266,10 +293,10 @@ export async function runAiJsonPrompt({
 
   if (provider.id === 'gemini-api') {
     const data = await callGeminiJson({ apiKey, systemInstruction, userPrompt });
-    return { ok: true, mode: 'gemini-api', providerLabel: provider.label, data };
+    return { ok: true, mode: 'gemini-api', providerLabel: provider.label, data, usage: { provider: 'gemini-api', modelo: 'gemini-2.5-flash', custoUsd: null, cobranca: 'api' } };
   }
 
-  const data = await callUserAiCli({
+  const { data, usage } = await callUserAiCli({
     provider,
     systemInstruction,
     userPrompt,
@@ -277,7 +304,7 @@ export async function runAiJsonPrompt({
     execFn,
     timeoutMs,
   });
-  return { ok: true, mode: provider.id, providerLabel: provider.label, data };
+  return { ok: true, mode: provider.id, providerLabel: provider.label, data, usage };
 }
 
 async function callGeminiJson({ apiKey, systemInstruction, userPrompt, model = 'gemini-2.5-flash' }) {
@@ -448,13 +475,13 @@ export async function interpretNleCommand({
       } else if (provider?.bin) {
         mode = provider.id;
         providerLabel = provider.label;
-        plan = await callUserAiCli({
+        plan = (await callUserAiCli({
           provider,
           systemInstruction,
           userPrompt: JSON.stringify(contextPayload),
           projectDir,
           execFn,
-        });
+        })).data;
       } else if (provider?.id === 'gemini-api' && apiKey) {
         mode = 'gemini-api';
         providerLabel = provider.label;

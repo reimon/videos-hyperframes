@@ -566,7 +566,7 @@ let createState = {
   assuntoModo: 'tema', tema: '', refUrl: '', referencia: null, analisando: false,
   duracao: 30, marca: '', voz: 'storyboard', titulo: '',
   roteiro: null, check: null, provider: '', escrevendo: false, ajuste: '', mostrarAjuste: false, erro: '',
-  iniciado: false, gravando: false, gravacaoSlug: '',
+  iniciado: false, gravando: false, gravacaoSlug: '', layout: '', uso: [], custo: null, custoSlug: '',
 };
 
 async function loadCreateTypes() {
@@ -640,6 +640,7 @@ async function createWriteScript(ajuste = '') {
   createState.escrevendo = false;
   if (!res.ok) { createState.erro = res.error || 'A IA não conseguiu escrever o roteiro.'; renderHomeView(); return; }
   createState.roteiro = res.roteiro; createState.check = res.check; createState.provider = res.provider || '';
+  createState.uso = (createState.uso || []).concat(res.uso || []).slice(-6);
   createState.titulo = res.roteiro.titulo; createState.ajuste = ''; createState.mostrarAjuste = false;
   renderHomeView();
   setTimeout(() => document.getElementById('crRoteiro')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 40);
@@ -653,6 +654,35 @@ function createEditBlock(i, field, value) {
 }
 function createRemoveBlock(i) { createState.roteiro.blocos.splice(i, 1); renderHomeView(); }
 
+// Sem pessoa na tela, o padrão é tela cheia; com gravação ou avatar, tela dividida.
+function createLayout() {
+  if (createState.layout) return createState.layout;
+  return ['gravo', 'avatar'].includes(createState.voz) ? 'dividida' : 'tela-cheia';
+}
+const usd = (v) => 'US$ ' + Number(v || 0).toFixed(2);
+function custoHtml(c, titulo = 'Quanto custou') {
+  if (!c) return '';
+  const ia = c.ia || {};
+  const etapas = Object.entries(ia.porEtapa || {}).map(([k, v]) => `<li><span>${escHtml(k)}</span><span>${v.chamadas}× · ${usd(v.custoUsd)}</span></li>`).join('');
+  const assinatura = ia.cobranca === 'assinatura' || ia.cobranca === 'nenhuma';
+  return `<div class="cost-card">
+    <div class="cost-head"><b>${escHtml(titulo)}</b><span class="cost-big ${c.cobradoUsd > 0 ? 'warn' : 'ok'}">${usd(c.cobradoUsd)} cobrado</span></div>
+    <ul class="cost-list">
+      <li><span>IA (${ia.chamadas || 0} chamada${ia.chamadas === 1 ? '' : 's'}${ia.provedores?.length ? ', ' + escHtml(ia.provedores.join(', ')) : ''})</span><span>${usd(ia.custoUsd)} em preço de API</span></li>
+      ${etapas ? `<li class="cost-sub"><ul>${etapas}</ul></li>` : ''}
+      <li><span>APIs pagas (voz, avatar, imagem)</span><span>${usd(c.apisUsd)}</span></li>
+      ${c.herdadoUsd ? `<li><span>Versão anterior (já contada lá)</span><span>${usd(c.herdadoUsd)}</span></li>` : ''}
+    </ul>
+    <p class="cs-hint">${assinatura ? 'A IA rodou pela sua assinatura (login na CLI): o valor em preço de API é só referência e não é cobrado à parte; ele consome o limite do plano.' : 'Parte da IA rodou com chave de API e foi cobrada por uso.'}${ia.chamadas ? ` Tokens: ${Number(ia.tokensEntrada || 0).toLocaleString('pt-BR')} de entrada, ${Number(ia.tokensSaida || 0).toLocaleString('pt-BR')} de saída.` : ''} Render, check e prévias rodam no computador, sem custo.</p>
+  </div>`;
+}
+async function createLoadCost(slug) {
+  if (createState.custoSlug === slug) return;
+  createState.custoSlug = slug;
+  const d = await api('/api/project/' + encodeURIComponent(slug)).catch(() => null);
+  createState.custo = d?.custo || null;
+  if (appView === 'home') renderHomeView();
+}
 function createVoiceOptions() {
   const caps = capabilities || {};
   return [
@@ -668,7 +698,7 @@ function createConfirm() {
   const r = createState.roteiro;
   if (!r?.blocos?.length) return;
   const texto = r.blocos.map((b) => b.fala.trim()).filter(Boolean).join('\n');
-  const estilo = { tipoId: createState.tipoId, inspiracaoSlug: createState.inspiracaoSlug, roteiro: { ...r, titulo: createState.titulo || r.titulo } };
+  const estilo = { tipoId: createState.tipoId, inspiracaoSlug: createState.inspiracaoSlug, roteiro: { ...r, titulo: createState.titulo || r.titulo }, layout: createLayout(), usoRoteiro: createState.uso || [] };
   const titulo = createState.titulo || r.titulo || 'novo-video';
   if (createState.voz === 'gravo') { createState.iniciado = true; renderHomeView(); return; }
   // Os demais caminhos usam o motor do Clonar Vídeo, com o plano de estilo junto.
@@ -708,7 +738,7 @@ async function createUploadRecording(input) {
   await refreshAll();
 }
 function createStartOver() {
-  Object.assign(createState, { roteiro: null, check: null, iniciado: false, erro: '', tema: '', referencia: null, refUrl: '', titulo: '' });
+  Object.assign(createState, { roteiro: null, check: null, iniciado: false, erro: '', tema: '', referencia: null, refUrl: '', titulo: '', uso: [], custo: null, custoSlug: '' });
   cloneState.estilo = null;
   renderHomeView();
 }
@@ -754,6 +784,7 @@ function crAssistantHtml() {
   if (createState.iniciado) {
     return out + msg(`Criando <b>${escHtml(createState.titulo || 'o vídeo')}</b> no estilo ${escHtml(tipo.nome)}. A IA desenha as cenas sob medida no final; pode levar alguns minutos.`) +
       `<div class="cr-progress">${renderCloneProgressStage()}</div>
+      ${cloneState.createdSlug ? (createLoadCost(cloneState.createdSlug), custoHtml(createState.custo, 'Quanto custou este vídeo')) : ''}
       ${cloneState.createdSlug ? `<div class="btn-row"><button type="button" class="ghost" onclick="createStartOver()">Criar outro vídeo</button></div>` : ''}
       ${cloneState.genError ? `<div class="btn-row"><button type="button" onclick="createState.iniciado=false;renderHomeView()">Voltar ao roteiro</button></div>` : ''}`;
   }
@@ -783,6 +814,9 @@ function crAssistantHtml() {
     <fieldset class="cr-voices"><legend class="cs-label">Como vai ter voz?</legend>
       ${createVoiceOptions().map((v) => `<label class="cr-voice ${createState.voz === v.id ? 'active' : ''} ${v.ok ? '' : 'off'}"><input type="radio" name="crVoz" value="${v.id}" ${createState.voz === v.id ? 'checked' : ''} ${v.ok ? '' : 'disabled'} onchange="createSet('voz','${v.id}',true)"><span><b>${escHtml(v.nome)}</b><small>${escHtml(v.desc)}</small></span></label>`).join('')}
     </fieldset>
+    <div class="cr-row"><span class="cs-label">Layout</span>
+      ${[['tela-cheia', 'Tela cheia', 'Cenas no centro, sem faixa da pessoa'], ['dividida', 'Tela dividida', 'Cenas em cima, sua gravação embaixo']].map(([id, nome, desc]) => `<button type="button" class="cmd-chip ${createLayout() === id ? 'active' : ''}" title="${desc}" onclick="createSet('layout','${id}',true)">${nome}</button>`).join('')}
+    </div>
     <button type="button" class="primary" onclick="createWriteScript()" ${createState.escrevendo ? 'disabled' : ''}>${createState.escrevendo ? '<span class="spinner"></span> Escrevendo o roteiro...' : (createState.roteiro ? 'Escrever de novo' : 'Escrever roteiro')}</button>
     ${!aiList.length ? '<p class="cs-error">Nenhuma IA conectada. Entre no Claude Code, Codex ou Gemini CLI para escrever o roteiro.</p>' : ''}
     ${createState.erro ? `<p class="cs-error">${escHtml(createState.erro)}</p>` : ''}
@@ -4629,6 +4663,7 @@ function renderDetail() {
           </div>
         </div>
         ${styleBannerHtml}
+        ${renderVersionBar(d, v)}
         ${leftBodyHtml}
       </div>
 
@@ -5175,6 +5210,65 @@ function renderInspirations() {
     ${d && inspState.itens.length < d.total ? `<button type="button" class="sm" onclick="inspMore()" ${inspState.loading ? 'disabled' : ''}>Mostrar mais</button>` : ''}
     <p class="cs-hint">Prévias e prompts: <a href="https://github.com/yihui-dev/awesome-opus5-5-videos" target="_blank" rel="noopener noreferrer">awesome-opus5-5-videos</a> (MIT). Os vídeos pertencem aos autores; a IA usa só o estilo e o movimento como referência.</p>
   </div>`;
+}
+
+/* ---------- Editor: estilo, layout, custo e nova versão ---------- */
+let versionState = { open: false, slug: '', tipoId: '', layout: '', running: false, msg: '', error: '', showCost: false };
+
+function renderVersionBar(d, v) {
+  if (versionState.slug !== d.slug) Object.assign(versionState, { slug: d.slug, open: false, tipoId: v.tipo?.id || '', layout: v.layout?.mode === 'tela-cheia' ? 'tela-cheia' : 'dividida', msg: '', error: '', showCost: false });
+  if (versionState.open && !createState.tipos && !createState.carregando) loadCreateTypes().then(() => renderDetail());
+  const layoutAtual = v.layout?.mode === 'tela-cheia' ? 'Tela cheia' : 'Tela dividida';
+  const c = d.custo;
+  const custoTxt = c ? (c.ia?.chamadas ? `${usd(c.cobradoUsd)} cobrado · ${usd(c.ia.custoUsd)} de IA na assinatura` : `${usd(c.cobradoUsd)} cobrado`) : '';
+  const tipos = (createState.tipos?.tipos || []);
+  const panel = versionState.open ? `<div class="vb-panel">
+      <div class="cs-label">Tipo de vídeo</div>
+      <div class="vb-types">${tipos.map((t) => `<button type="button" class="vb-type ${versionState.tipoId === t.id ? 'active' : ''}" onclick="versionState.tipoId='${escHtml(t.id)}';renderDetail()">${t.exemplos?.[0] ? inspImg(t.exemplos[0], true) : ''}<span>${escHtml(t.nome)}</span></button>`).join('') || '<span class="cs-hint">Carregando tipos...</span>'}</div>
+      <div class="cr-row"><span class="cs-label">Layout</span>
+        ${[['tela-cheia', 'Tela cheia (sem pessoa)'], ['dividida', 'Tela dividida (com gravação)']].map(([id, nome]) => `<button type="button" class="cmd-chip ${versionState.layout === id ? 'active' : ''}" onclick="versionState.layout='${id}';renderDetail()">${nome}</button>`).join('')}
+      </div>
+      <p class="cs-hint">Cria uma cópia nova (${escHtml(d.slug.replace(/-v\d+$/, ''))}-v2, -v3...) com a mesma fala, legendas e roteiro, e redesenha as cenas no tipo escolhido. Esta versão continua intacta. A IA desenha até 4 cenas, o que leva alguns minutos.</p>
+      <div class="btn-row"><button type="button" class="primary sm" onclick="startNewVersion()" ${versionState.running || !versionState.tipoId ? 'disabled' : ''}>${versionState.running ? '<span class="spinner"></span> Gerando...' : 'Gerar nova versão'}</button><button type="button" class="ghost sm" onclick="versionState.open=false;renderDetail()">Fechar</button></div>
+      ${versionState.msg ? `<p class="cs-hint">${escHtml(versionState.msg)}</p>` : ''}
+      ${versionState.error ? `<p class="cs-error">${escHtml(versionState.error)}</p>` : ''}
+    </div>` : '';
+  return `<div class="vb">
+    <div class="vb-row">
+      <span class="vb-info"><b>${escHtml(v.tipo?.nome || 'Sem tipo')}</b> · ${layoutAtual}${custoTxt ? ` · <button type="button" class="linklike" onclick="versionState.showCost=!versionState.showCost;renderDetail()">${escHtml(custoTxt)}</button>` : ''}</span>
+      <button type="button" class="sm ${versionState.open ? '' : 'primary'}" onclick="versionState.open=!versionState.open;renderDetail()">Trocar tipo ou layout</button>
+    </div>
+    ${versionState.showCost ? custoHtml(c, 'Custo deste vídeo') : ''}
+    ${panel}
+  </div>`;
+}
+
+async function startNewVersion() {
+  if (versionState.running || !currentSlug) return;
+  versionState.running = true; versionState.error = ''; versionState.msg = 'Iniciando...';
+  renderDetail();
+  const res = await api('/api/project/' + encodeURIComponent(currentSlug) + '/nova-versao', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipoId: versionState.tipoId, layout: versionState.layout, providerId: selectedAiProvider }) }).catch((e) => ({ ok: false, error: String(e.message || e) }));
+  if (!res.ok) { versionState.running = false; versionState.error = res.error || 'Falha ao iniciar.'; renderDetail(); return; }
+  let novo = '';
+  const es = new EventSource('/api/jobs/' + encodeURIComponent(res.jobId) + '/stream');
+  es.addEventListener('log', (ev) => {
+    const text = String(JSON.parse(ev.data).text || '');
+    const m = text.match(/VERSION_RESULT=(\{.*\})/);
+    if (m) { try { novo = JSON.parse(m[1]).slug; } catch {} }
+    const last = text.trim().split('\n').filter((l) => l && !l.startsWith('VERSION_RESULT') && !l.startsWith(' ')).pop();
+    if (last) { versionState.msg = last; const el = document.querySelector('.vb-panel .cs-hint:last-of-type'); if (el) el.textContent = last; }
+  });
+  es.addEventListener('done', async (ev) => {
+    es.close();
+    const ok = JSON.parse(ev.data).ok;
+    versionState.running = false;
+    if (!ok || !novo) { versionState.error = 'A nova versão falhou. ' + (versionState.msg || ''); renderDetail(); return; }
+    showToast('Nova versão pronta: ' + novo);
+    versionState.slug = '';
+    currentSlug = novo; appView = 'editor';
+    await refreshAll();
+  });
+  es.onerror = () => {};
 }
 
 loadDoctor();

@@ -126,6 +126,12 @@ A tela inicial do dashboard (`npm run dashboard`) é o **Criar vídeo**, uma con
 3. **Roteiro**: a IA local (`scripts/script_writer.mjs`, rota `POST /api/roteiro`) escreve um roteiro novo no estilo escolhido, em blocos de fala com "o que aparece na tela", sem travessões, no tamanho da duração e sem inventar números ou histórias; o que precisa ser conferido vem em "Confira antes". Tudo é editável, e "Ajustar" reescreve só o que for pedido.
 4. **"Posso criar o vídeo com este roteiro?"**: o "Sim" roda o motor do Clonar Vídeo (`/api/clone/start` com `estilo`) e, no fim, `applyStylePlan` troca cenas alternadas por cenas sob medida no estilo, desenhadas pela IA com a inspiração e a receita do tipo (se a IA falhar nos selos, entra o exemplo da receita). O projeto guarda `plano-estilo.json` e `video.json.tipo` como crédito. No caminho "Eu gravo", o roteiro vira teleprompter; depois de enviar a gravação e transcrever, o Editor mostra **Aplicar estilo** (`node scripts/studio.mjs apply-style <nome>`).
 
+### Layout, custo e novas versões
+
+- **Layout**: `layout.mode: "tela-cheia"` tira a faixa da gravação e centraliza o painel de cenas com as legendas logo abaixo, sobre o fundo da marca. É o padrão do Criar vídeo quando não há pessoa na tela (rascunho, só voz); "Eu gravo" e avatar usam a tela dividida aprovada.
+- **Custo**: cada chamada de IA (roteiro, cenas sob medida, Editor) fica em `videos/<slug>/custo.json` com tokens e o custo que a própria CLI informa (preço de tabela da API). Com login de assinatura na CLI, esse valor não é cobrado à parte; só é cobrado o que roda com chave de API e as APIs pagas do `npm run custo`. O resumo aparece ao fim do Criar vídeo e no Editor.
+- **Trocar tipo ou layout**: no Editor, a barra acima do painel abre os tipos e layouts e gera `<slug>-v2`, `-v3`... com a mesma fala, legendas e roteiro, redesenhando as cenas no novo tipo. A versão anterior não é alterada.
+
 ## Cena sob medida (`codigo`) e grade de batidas
 
 Além dos tipos fixos, uma cena pode ser **desenhada sob medida** pela IA conectada (Claude Code, Codex ou Gemini CLI), sem custo de API. No Editor, selecione a cena e escolha **Tipo de cena → Sob medida (IA)**:

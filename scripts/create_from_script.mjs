@@ -79,12 +79,13 @@ export function estimateCaptionsFromScript(scriptText, wpm = 145) {
     if (!rawWords.length) continue;
     const words = [];
     for (const w of rawWords) {
-      const dur = Math.max(0.22, Math.min(0.68, w.length * 0.048 + secPerWord * 0.55));
+      // Calibrado para soar como fala natural (~145 palavras por minuto contando as pausas).
+      const dur = Math.max(0.18, Math.min(0.6, w.length * 0.035 + secPerWord * 0.45));
       words.push({ word: w, start: r3(t), end: r3(t + dur) });
       t += dur;
     }
     captions.push({ words, end: r3(t) });
-    t += 0.35;
+    t += 0.25;
   }
   const duration = Math.max(6, r3(t + 0.6));
   return { captions, duration };

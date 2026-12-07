@@ -1,0 +1,64 @@
+{
+  "chamadas": [
+    {
+      "etapa": "cenas sob medida: forma-unica",
+      "quando": "2026-12-07T14:40:04.676Z",
+      "provider": "claude",
+      "modelo": "claude-opus-5-5",
+      "custoUsd": 0.36021460000000005,
+      "tokensEntrada": 30746,
+      "tokensSaida": 11131,
+      "tokensTotal": null,
+      "segundos": 97.4,
+      "cobranca": "assinatura"
+    },
+    {
+      "etapa": "cenas sob medida: linha-etapas",
+      "quando": "2026-12-07T14:40:44.110Z",
+      "provider": "claude",
+      "modelo": "claude-opus-5-5",
+      "custoUsd": 0.2994746,
+      "tokensEntrada": 30931,
+      "tokensSaida": 8020,
+      "tokensTotal": null,
+      "segundos": 66.6,
+      "cobranca": "assinatura"
+    },
+    {
+      "etapa": "cenas sob medida: linha-etapas",
+      "quando": "2026-12-07T14:40:44.110Z",
+      "provider": "claude",
+      "modelo": "claude-opus-5-5",
+      "custoUsd": 0.3031586,
+      "tokensEntrada": 30974,
+      "tokensSaida": 8187,
+      "tokensTotal": null,
+      "segundos": 69.2,
+      "cobranca": "assinatura"
+    },
+    {
+      "etapa": "cenas sob medida: linha-etapas",
+      "quando": "2026-12-07T14:41:39.742Z",
+      "provider": "claude",
+      "modelo": "claude-opus-5-5",
+      "custoUsd": 0.3495026,
+      "tokensEntrada": 30947,
+      "tokensSaida": 10515,
+      "tokensTotal": null,
+      "segundos": 94,
+      "cobranca": "assinatura"
+    },
+    {
+      "etapa": "cenas sob medida: forma-unica",
+      "quando": "2026-12-07T14:42:37.751Z",
+      "provider": "claude",
+      "modelo": "claude-opus-5-5",
+      "custoUsd": 0.4148746,
+      "tokensEntrada": 30781,
+      "tokensSaida": 13850,
+      "tokensTotal": null,
+      "segundos": 112.5,
+      "cobranca": "assinatura"
+    }
+  ]
+}

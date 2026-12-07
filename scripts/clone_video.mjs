@@ -874,11 +874,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         if (cfg.estilo?.tipo && res?.ok && res.slug) {
           const dest = path.join(ROOT, 'videos', res.slug);
           const { applyStylePlan } = await import('./script_writer.mjs');
+          const { recordUsage } = await import('./ai_usage.mjs');
+          if (Array.isArray(cfg.estilo.usoRoteiro)) recordUsage(dest, 'roteiro', cfg.estilo.usoRoteiro.slice(0, 6));
           log(`Desenhando cenas no estilo ${cfg.estilo.tipo.nome} (85%)...`);
-          const st = await applyStylePlan(dest, { root: ROOT, plano: { ...cfg.estilo, semPessoa: cfg.mode !== 'avatar' }, providerId: String(cfg.aiProviderId ?? ''), log });
+          const st = await applyStylePlan(dest, { root: ROOT, plano: { ...cfg.estilo, semPessoa: cfg.mode !== 'avatar', layout: cfg.estilo.layout || (cfg.mode === 'avatar' ? 'dividida' : 'tela-cheia') }, providerId: String(cfg.aiProviderId ?? ''), log });
           build(dest);
           recordBuildState(dest);
           res.estilo = st;
+          const { costSummary, formatCostSummary } = await import('./ai_usage.mjs');
+          log('Custo deste vídeo:\n' + formatCostSummary(costSummary(dest, ROOT)));
           log(`Vídeo no estilo ${cfg.estilo.tipo.nome} pronto: ${st.trocadas} cenas sob medida (${st.viaIa} desenhadas pela IA) (100%)`);
         }
         console.log('CLONE_RESULT=' + JSON.stringify(res));

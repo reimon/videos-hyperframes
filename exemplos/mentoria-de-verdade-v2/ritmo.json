@@ -1,0 +1,401 @@
+{
+  "duration": 46.098,
+  "scenes": [
+    {
+      "id": "s1",
+      "type": "hook",
+      "start": 0,
+      "end": 4.03
+    },
+    {
+      "id": "s2",
+      "type": "codigo",
+      "start": 4.03,
+      "end": 9.05
+    },
+    {
+      "id": "s3",
+      "type": "list",
+      "start": 9.05,
+      "end": 14.7
+    },
+    {
+      "id": "s4",
+      "type": "codigo",
+      "start": 14.7,
+      "end": 20.11
+    },
+    {
+      "id": "s5",
+      "type": "statement",
+      "start": 20.11,
+      "end": 26.21
+    },
+    {
+      "id": "s6",
+      "type": "codigo",
+      "start": 26.21,
+      "end": 31.95
+    },
+    {
+      "id": "s7",
+      "type": "statement",
+      "start": 31.95,
+      "end": 37.27
+    },
+    {
+      "id": "s8",
+      "type": "codigo",
+      "start": 37.27,
+      "end": 42.94
+    },
+    {
+      "id": "s9",
+      "type": "cta",
+      "start": 42.94,
+      "end": 46.098
+    }
+  ],
+  "events": [
+    {
+      "t": 0,
+      "kind": "scene",
+      "label": "hook"
+    },
+    {
+      "t": 0.25,
+      "kind": "line",
+      "label": "Você tem mentoria"
+    },
+    {
+      "t": 1.39,
+      "kind": "line",
+      "label": "marcada? Então tire"
+    },
+    {
+      "t": 2.54,
+      "kind": "line",
+      "label": "proveito de verdade."
+    },
+    {
+      "t": 4.03,
+      "kind": "scene",
+      "label": "codigo"
+    },
+    {
+      "t": 4.28,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 5.25,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 5.58,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 6.01,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 6.3,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 6.43,
+      "kind": "punch",
+      "label": "zoom 1.08"
+    },
+    {
+      "t": 7.02,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 7.24,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 8.03,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 8.69,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 9.05,
+      "kind": "scene",
+      "label": "list"
+    },
+    {
+      "t": 9.35,
+      "kind": "item",
+      "label": "Primeiro, chegue com uma pergunta"
+    },
+    {
+      "t": 11,
+      "kind": "item",
+      "label": "específica. \"Quero conselhos de carreira\""
+    },
+    {
+      "t": 11.45,
+      "kind": "punch",
+      "label": "zoom 1.1"
+    },
+    {
+      "t": 12.65,
+      "kind": "item",
+      "label": "é vago demais."
+    },
+    {
+      "t": 14.7,
+      "kind": "scene",
+      "label": "codigo"
+    },
+    {
+      "t": 14.95,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 16.55,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 17.1,
+      "kind": "punch",
+      "label": "zoom 1.08"
+    },
+    {
+      "t": 17.15,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 17.62,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 17.95,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 18.27,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 18.74,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 19.1,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 19.29,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 19.68,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 20.11,
+      "kind": "scene",
+      "label": "statement"
+    },
+    {
+      "t": 20.31,
+      "kind": "text",
+      "label": "Um rascunho, um plano, uma proposta. Feedback sobre algo real vale mais que conversa genérica."
+    },
+    {
+      "t": 22.51,
+      "kind": "punch",
+      "label": "zoom 1.1"
+    },
+    {
+      "t": 25.31,
+      "kind": "punch",
+      "label": "zoom 1.08"
+    },
+    {
+      "t": 26.21,
+      "kind": "scene",
+      "label": "codigo"
+    },
+    {
+      "t": 26.36,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 27.31,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 27.76,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 28.51,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 28.61,
+      "kind": "punch",
+      "label": "zoom 1.1"
+    },
+    {
+      "t": 28.81,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 29.88,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 30.96,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 31.01,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 31.41,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 31.95,
+      "kind": "scene",
+      "label": "statement"
+    },
+    {
+      "t": 32.15,
+      "kind": "text",
+      "label": "E o que precisa do mentor. É como mostrar a planta da casa ao arquiteto."
+    },
+    {
+      "t": 33.62,
+      "kind": "mark",
+      "label": "mentor"
+    },
+    {
+      "t": 34.35,
+      "kind": "punch",
+      "label": "zoom 1.08"
+    },
+    {
+      "t": 36.74,
+      "kind": "mark",
+      "label": "arquiteto"
+    },
+    {
+      "t": 37.27,
+      "kind": "scene",
+      "label": "codigo"
+    },
+    {
+      "t": 37.52,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 38.4,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 38.98,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 39.67,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 39.67,
+      "kind": "punch",
+      "label": "zoom 1.1"
+    },
+    {
+      "t": 40.42,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 40.88,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 41.28,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 41.61,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 42.11,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 42.54,
+      "kind": "item",
+      "label": "sob medida"
+    },
+    {
+      "t": 42.94,
+      "kind": "scene",
+      "label": "cta"
+    },
+    {
+      "t": 43.14,
+      "kind": "line",
+      "label": "Salve e use"
+    },
+    {
+      "t": 44.32,
+      "kind": "line",
+      "label": "na próxima mentoria."
+    },
+    {
+      "t": 44.99,
+      "kind": "cta",
+      "label": "EDITORIAL"
+    }
+  ]
+}

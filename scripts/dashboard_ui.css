@@ -2864,3 +2864,25 @@
 .cr-recent { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); cursor: pointer; font-size: 12.5px; }
 .cr-recent span { color: var(--muted); font-size: 11.5px; }
 .cr-style-banner { margin: 8px 10px 0; }
+
+/* ---------- Custo e nova versão ---------- */
+.cost-card { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-deep); font-size: 12.5px; }
+.cost-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cost-big { font-weight: 800; font-size: 14px; }
+.cost-big.ok { color: var(--ok); }
+.cost-big.warn { color: var(--warn); }
+.cost-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.cost-list li { display: flex; justify-content: space-between; gap: 10px; }
+.cost-list li span:last-child { color: var(--fg-2); white-space: nowrap; }
+.cost-sub ul { list-style: none; margin: 0 0 0 12px; padding: 0; width: 100%; font-size: 11.5px; color: var(--muted); }
+.cost-sub ul li { display: flex; justify-content: space-between; }
+.cost-card .cs-hint { margin: 0; }
+.vb { margin: 8px 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.vb-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: 12.5px; }
+.vb-info { min-width: 0; color: var(--fg-2); }
+.linklike { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline dotted; }
+.vb-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; border: 1px solid var(--accent); background: var(--surface); }
+.vb-types { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+.vb-type { display: flex; flex-direction: column; gap: 4px; padding: 4px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-deep); color: var(--fg); font-size: 11px; font-weight: 600; text-align: left; cursor: pointer; }
+.vb-type img, .vb-type .insp-noimg { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 5px; }
+.vb-type.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }

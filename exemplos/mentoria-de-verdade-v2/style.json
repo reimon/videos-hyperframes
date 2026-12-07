@@ -1,0 +1,65 @@
+{
+  "id": "split-screen-editorial-v1",
+  "savedAt": "2026-10-14T09:34:26.245286-03:00",
+  "sourceProject": "kaiketsu-direcao-profissional-01",
+  "format": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 60
+  },
+  "theme": {
+    "background": "#171b1a",
+    "foreground": "#f4f0e6",
+    "accent": "#eec66d",
+    "secondary": "#a5c3b3"
+  },
+  "layout": {
+    "topHeight": 1080,
+    "fit": "contain",
+    "objectPosition": "50% 50%",
+    "recordingFrame": {
+      "width": 2466.0,
+      "height": 1919.0,
+      "x": -693.0,
+      "y": -669.762,
+      "units": "pixels in the 1080x1920 canvas; relative to the lower panel"
+    }
+  },
+  "motion": {
+    "entranceSeconds": 0.45,
+    "exitSeconds": 0.18,
+    "risePixels": 22,
+    "slidePixels": 36,
+    "popScale": 0.82,
+    "exitScale": 0.96,
+    "entranceEase": "power3.out",
+    "exitEase": "power2.in",
+    "lineDrawSeconds": 0.55,
+    "emphasisSeconds": 0.35,
+    "swapGapSeconds": 0.02
+  },
+  "typography": {
+    "font": "Manrope",
+    "headlineSize": 114,
+    "headlineWeight": 800,
+    "headlineLineHeight": 1.09,
+    "sideMargin": 64
+  },
+  "captions": {
+    "top": 28,
+    "left": 75,
+    "right": 110,
+    "fontSize": 37,
+    "fontWeight": 800,
+    "wordHighlight": "gold background synchronized with the spoken word"
+  },
+  "rules": [
+    "Animações acima e gravação abaixo, com divisor dourado de 2 px.",
+    "Os próximos vídeos herdam enquadramento, paleta, tipografia e movimentos; textos e cenas vêm da nova fala.",
+    "Não copiar a duração, o corte, as palavras ou os tempos do vídeo de referência.",
+    "Sincronizar as entradas e os destaques com a transcrição revisada de cada gravação.",
+    "Trocas de texto: retirar o anterior antes da entrada do seguinte, sem texto duplicado.",
+    "Som original da gravação; sem música ou voz sintética, salvo pedido.",
+    "Apresentar a prévia antes de exportar. Sem Arcads."
+  ]
+}

@@ -1,0 +1,146 @@
+[
+  {
+    "time_ms": 4030,
+    "sfx": "whoosh",
+    "volume": 0.14,
+    "reason": "scene:codigo"
+  },
+  {
+    "time_ms": 5250,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 6300,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 7240,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 8690,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 11000,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:específica. \"Quero conselhos de carreira\""
+  },
+  {
+    "time_ms": 12650,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:é vago demais."
+  },
+  {
+    "time_ms": 14700,
+    "sfx": "whoosh",
+    "volume": 0.14,
+    "reason": "scene:codigo"
+  },
+  {
+    "time_ms": 16550,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 17620,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 18740,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 19680,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 26210,
+    "sfx": "whoosh",
+    "volume": 0.14,
+    "reason": "scene:codigo"
+  },
+  {
+    "time_ms": 27310,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 28510,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 29880,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 30960,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 31950,
+    "sfx": "whoosh",
+    "volume": 0.14,
+    "reason": "scene:statement"
+  },
+  {
+    "time_ms": 37270,
+    "sfx": "whoosh",
+    "volume": 0.14,
+    "reason": "scene:codigo"
+  },
+  {
+    "time_ms": 38400,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 39670,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 40880,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 42110,
+    "sfx": "pop",
+    "volume": 0.12,
+    "reason": "item:sob medida"
+  },
+  {
+    "time_ms": 44990,
+    "sfx": "pop",
+    "volume": 0.2,
+    "reason": "cta:EDITORIAL"
+  }
+]

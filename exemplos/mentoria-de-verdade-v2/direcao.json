@@ -1,0 +1,364 @@
+{
+  "duration": 46.098,
+  "words": 114,
+  "wpm": 148,
+  "sentences": [
+    {
+      "i": 0,
+      "start": 0.35,
+      "end": 1.9,
+      "words": 4,
+      "wps": 2.58,
+      "question": true,
+      "text": "Você tem mentoria marcada?"
+    },
+    {
+      "i": 1,
+      "start": 2.15,
+      "end": 4.03,
+      "words": 5,
+      "wps": 2.67,
+      "question": false,
+      "text": "Então tire proveito de verdade."
+    },
+    {
+      "i": 2,
+      "start": 4.28,
+      "end": 6.77,
+      "words": 7,
+      "wps": 2.81,
+      "question": false,
+      "text": "Mentoria não é aula teórica nem terapia."
+    },
+    {
+      "i": 3,
+      "start": 7.02,
+      "end": 9.05,
+      "words": 6,
+      "wps": 2.96,
+      "question": false,
+      "text": "É conversa para decidir e agir."
+    },
+    {
+      "i": 4,
+      "start": 9.3,
+      "end": 11.81,
+      "words": 6,
+      "wps": 2.38,
+      "question": false,
+      "text": "Primeiro, chegue com uma pergunta específica."
+    },
+    {
+      "i": 5,
+      "start": 12.06,
+      "end": 14.7,
+      "words": 7,
+      "wps": 2.66,
+      "question": false,
+      "text": "\"Quero conselhos de carreira\" é vago demais."
+    },
+    {
+      "i": 6,
+      "start": 14.95,
+      "end": 16.9,
+      "words": 6,
+      "wps": 3.07,
+      "question": false,
+      "text": "Diga o que você quer decidir."
+    },
+    {
+      "i": 7,
+      "start": 17.15,
+      "end": 20.11,
+      "words": 8,
+      "wps": 2.7,
+      "question": false,
+      "text": "Segundo, leve algo concreto para o mentor reagir."
+    },
+    {
+      "i": 8,
+      "start": 20.36,
+      "end": 22.57,
+      "words": 6,
+      "wps": 2.72,
+      "question": false,
+      "text": "Um rascunho, um plano, uma proposta."
+    },
+    {
+      "i": 9,
+      "start": 22.82,
+      "end": 26.21,
+      "words": 9,
+      "wps": 2.65,
+      "question": false,
+      "text": "Feedback sobre algo real vale mais que conversa genérica."
+    },
+    {
+      "i": 10,
+      "start": 26.46,
+      "end": 29.13,
+      "words": 7,
+      "wps": 2.62,
+      "question": false,
+      "text": "Terceiro, saia com o próximo passo combinado."
+    },
+    {
+      "i": 11,
+      "start": 29.38,
+      "end": 31.95,
+      "words": 8,
+      "wps": 3.11,
+      "question": false,
+      "text": "O que você faz até o próximo encontro."
+    },
+    {
+      "i": 12,
+      "start": 32.2,
+      "end": 34.05,
+      "words": 6,
+      "wps": 3.24,
+      "question": false,
+      "text": "E o que precisa do mentor."
+    },
+    {
+      "i": 13,
+      "start": 34.3,
+      "end": 37.27,
+      "words": 9,
+      "wps": 3.03,
+      "question": false,
+      "text": "É como mostrar a planta da casa ao arquiteto."
+    },
+    {
+      "i": 14,
+      "start": 37.52,
+      "end": 40.17,
+      "words": 8,
+      "wps": 3.02,
+      "question": false,
+      "text": "Com algo na mesa, a ajuda fica concreta."
+    },
+    {
+      "i": 15,
+      "start": 40.42,
+      "end": 42.94,
+      "words": 6,
+      "wps": 2.38,
+      "question": false,
+      "text": "Pergunta clara, algo concreto, próximo passo."
+    },
+    {
+      "i": 16,
+      "start": 43.19,
+      "end": 45.25,
+      "words": 6,
+      "wps": 2.91,
+      "question": false,
+      "text": "Salve e use na próxima mentoria."
+    }
+  ],
+  "pauses": [],
+  "hookCandidates": [
+    {
+      "i": 0,
+      "start": 0.35,
+      "end": 1.9,
+      "words": 4,
+      "wps": 2.58,
+      "question": true,
+      "text": "Você tem mentoria marcada?"
+    }
+  ],
+  "keywords": [
+    {
+      "word": "mentoria",
+      "at": 44.75,
+      "score": 7.17
+    },
+    {
+      "word": "algo",
+      "at": 17.95,
+      "score": 5.83
+    },
+    {
+      "word": "concreto",
+      "at": 41.61,
+      "score": 5.67
+    },
+    {
+      "word": "decidir",
+      "at": 16.44,
+      "score": 5.33
+    },
+    {
+      "word": "próximo",
+      "at": 27.8,
+      "score": 5.33
+    },
+    {
+      "word": "mentor",
+      "at": 33.62,
+      "score": 5
+    },
+    {
+      "word": "passo",
+      "at": 42.54,
+      "score": 4.67
+    },
+    {
+      "word": "específica",
+      "at": 11.24,
+      "score": 4.5
+    },
+    {
+      "word": "combinado",
+      "at": 28.59,
+      "score": 4.5
+    },
+    {
+      "word": "arquiteto",
+      "at": 36.74,
+      "score": 4.5
+    },
+    {
+      "word": "conversa",
+      "at": 7.24,
+      "score": 4.17
+    },
+    {
+      "word": "Primeiro",
+      "at": 9.3,
+      "score": 4.17
+    }
+  ],
+  "beats": [
+    {
+      "word": "mentoria",
+      "at": 0.97,
+      "score": 5.67
+    },
+    {
+      "word": "Mentoria",
+      "at": 4.28,
+      "score": 5.67
+    },
+    {
+      "word": "conversa",
+      "at": 7.24,
+      "score": 4.17
+    },
+    {
+      "word": "Primeiro",
+      "at": 9.3,
+      "score": 4.17
+    },
+    {
+      "word": "específica",
+      "at": 11.24,
+      "score": 4.5
+    },
+    {
+      "word": "demais",
+      "at": 14.27,
+      "score": 3.5
+    },
+    {
+      "word": "decidir",
+      "at": 16.44,
+      "score": 5.33
+    },
+    {
+      "word": "algo",
+      "at": 17.95,
+      "score": 5.83
+    },
+    {
+      "word": "rascunho",
+      "at": 20.62,
+      "score": 4.17
+    },
+    {
+      "word": "algo",
+      "at": 23.64,
+      "score": 5.83
+    },
+    {
+      "word": "conversa",
+      "at": 25.24,
+      "score": 4.17
+    },
+    {
+      "word": "próximo",
+      "at": 27.8,
+      "score": 5.33
+    },
+    {
+      "word": "próximo",
+      "at": 31.02,
+      "score": 5.33
+    },
+    {
+      "word": "mentor",
+      "at": 33.62,
+      "score": 5
+    },
+    {
+      "word": "arquiteto",
+      "at": 36.74,
+      "score": 4.5
+    },
+    {
+      "word": "algo",
+      "at": 37.81,
+      "score": 5.83
+    },
+    {
+      "word": "algo",
+      "at": 41.28,
+      "score": 5.83
+    },
+    {
+      "word": "mentoria",
+      "at": 44.75,
+      "score": 7.17
+    }
+  ],
+  "sceneWindows": [
+    {
+      "start": 0,
+      "end": 4.03
+    },
+    {
+      "start": 4.03,
+      "end": 9.05
+    },
+    {
+      "start": 9.05,
+      "end": 14.7
+    },
+    {
+      "start": 14.7,
+      "end": 20.11
+    },
+    {
+      "start": 20.11,
+      "end": 26.21
+    },
+    {
+      "start": 26.21,
+      "end": 31.95
+    },
+    {
+      "start": 31.95,
+      "end": 37.27
+    },
+    {
+      "start": 37.27,
+      "end": 42.94
+    },
+    {
+      "start": 42.94,
+      "end": 46.1
+    }
+  ]
+}

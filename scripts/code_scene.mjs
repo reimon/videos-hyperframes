@@ -360,13 +360,15 @@ export async function generateCodeScene({ projectDir, root, scene, pedido = '', 
   const kitOpts = kitOptionsFor(projectDir, scene);
   let erros = [];
   let last = null;
+  const uso = [];
   for (let tentativa = 1; tentativa <= 2; tentativa++) {
     const { system, user } = buildCodeScenePrompt({ c, scene: { ...scene, __w: kitOpts.w, __h: kitOpts.h }, recipe, pedido, ajuste, codigoAtual, erros, inspiracao });
     const res = await runAiJsonPrompt({ cwd: projectDir, systemInstruction: system, userPrompt: user, providerId, generateFn, providerOverride, timeoutMs: 240000, ...(execFn ? { execFn } : {}) });
-    if (!res.ok) return { ok: false, mode: 'local', error: 'Nenhuma IA conectada. Instale ou entre num CLI (Claude Code, Codex, Gemini) ou use a receita como ponto de partida.' };
+    if (res.usage) uso.push(res.usage);
+    if (!res.ok) return { ok: false, mode: 'local', uso, error: 'Nenhuma IA conectada. Instale ou entre num CLI (Claude Code, Codex, Gemini) ou use a receita como ponto de partida.' };
     const code = String(res.data?.code ?? '').replace(/^```(?:js|javascript)?\s*|```\s*$/g, '').trim();
     const probe = probeCodeScene(code, kitOpts);
-    last = { ok: probe.ok, code, resumo: String(res.data?.resumo ?? ''), batidas: cleanBeats(res.data?.batidas, kitOpts.d), seals: probe.seals, provider: res.providerLabel, tentativas: tentativa, kitOpts };
+    last = { ok: probe.ok, uso, code, resumo: String(res.data?.resumo ?? ''), batidas: cleanBeats(res.data?.batidas, kitOpts.d), seals: probe.seals, provider: res.providerLabel, tentativas: tentativa, kitOpts };
     if (probe.ok) return last;
     erros = probe.seals.filter((x) => !x.ok && x.critical).map((x) => `${x.label}: ${x.detail}`);
   }
