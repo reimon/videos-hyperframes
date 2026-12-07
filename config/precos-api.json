@@ -1,0 +1,29 @@
+{
+  "moeda": "USD",
+  "verificadoEm": "2026-12-06",
+  "aviso": "Preços de referência levantados por busca na web; confirme na tabela de cada fornecedor antes de orçar. Edite este arquivo quando os preços mudarem.",
+  "margens": {
+    "rosto": 1.1,
+    "gerado": 1.43,
+    "explicacao": "rosto: 10% de reprocessamento; gerado: 10% de sobreposição entre pedaços x 30% de refação"
+  },
+  "padroes": {
+    "face": "bytedance-upscaler",
+    "wardrobe": "kling-edit-720p",
+    "avatar": "kling-avatar-720p",
+    "lipSync": "kling-lipsync",
+    "setFundo": "wan3-480p"
+  },
+  "modelos": {
+    "bytedance-upscaler": { "usdPorSegundo": 0.0288, "fornecedor": "ByteDance Video Upscaler via WaveSpeed", "fonte": "https://wavespeed.ai/blog/ai-comparisons/video-upscaler-api-which-tier/" },
+    "kling-edit-720p": { "usdPorSegundo": 0.252, "fornecedor": "Kling 4.0 Video Edit 720p (0,9 unidade/s x US$ 0,14, cobrando entrada + saída)", "fonte": "https://kling.ai/document-api/pricing/base/video" },
+    "kling-edit-1080p": { "usdPorSegundo": 0.588, "fornecedor": "Kling 4.0 Video Edit 1080p (2,1 unidades/s x US$ 0,14, entrada + saída)", "fonte": "https://kling.ai/document-api/pricing/base/video" },
+    "kling-flash": { "usdPorSegundo": 0.112, "fornecedor": "Kling 4.0 Flash (0,4 unidade/s x US$ 0,14, entrada + saída)", "fonte": "https://kling.ai/document-api/pricing/base/video" },
+    "wan-animate": { "usdPorSegundo": 0.18, "fornecedor": "Wan 2.2 Animate mix, padrão (Alibaba Model Studio International)", "fonte": "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/model-pricing" },
+    "wan-animate-pro": { "usdPorSegundo": 0.26, "fornecedor": "Wan 2.2 Animate mix, profissional (Alibaba Model Studio International)", "fonte": "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/model-pricing" },
+    "kling-avatar-720p": { "usdPorSegundo": 0.056, "fornecedor": "Kling Avatar 720p", "fonte": "https://kling.ai/document-api/pricing/base/video" },
+    "kling-avatar-1080p": { "usdPorSegundo": 0.112, "fornecedor": "Kling Avatar 1080p", "fonte": "https://kling.ai/document-api/pricing/base/video" },
+    "kling-lipsync": { "usdPorSegundo": 0.014, "fornecedor": "Kling Lip Sync (0,5 unidade a cada 5 s)", "fonte": "https://kling.ai/document-api/pricing/base/video" },
+    "wan3-480p": { "usdPorSegundo": 0.05, "segundosPorFundo": 5, "fornecedor": "Wan 3.0, 480p, um loop de fundo por cenário", "fonte": "https://docs.modelstudio.console.alibabacloud.com/en/model-studio/model-pricing" }
+  }
+}

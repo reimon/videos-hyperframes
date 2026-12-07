@@ -12,6 +12,7 @@ import {runDoctor} from './doctor.mjs';
 import {listBrands,applyBrandToProject} from './brands.mjs';
 import {draftScenesForProject} from './draft_scenes.mjs';
 import {cutoutProjectRecording} from './person_cutout.mjs';
+import {estimateProjectCost,formatCostReport} from './cost_estimate.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const args=process.argv.slice(2),command=args.shift() ?? 'help';
@@ -47,10 +48,19 @@ const rebuild=(dir,opts={})=>{
      }
    }
  }
+ // legendas.json é a fonte das legendas: o build copia para video.json.captions.
  const captionsFile=path.join(dir,'legendas.json');
  if(fs.existsSync(captionsFile)){
-   const c=read(path.join(dir,'video.json'));c.captions=read(captionsFile).captions;
-   write(path.join(dir,'video.json'),c);
+   const videoJson=path.join(dir,'video.json');
+   const c=read(videoJson);const fromFile=read(captionsFile).captions ?? [];
+   if(Array.isArray(c.captions) && c.captions.length && JSON.stringify(c.captions)!==JSON.stringify(fromFile)){
+     const workDir=path.join(dir,'work');fs.mkdirSync(workDir,{recursive:true});
+     const backup=path.join(workDir,`video-before-captions-${new Date().toISOString().replace(/[:.]/g,'-')}.json`);
+     fs.copyFileSync(videoJson,backup);
+     console.warn(`Aviso: as legendas de video.json diferem de legendas.json e foram substituídas (legendas.json é a fonte).\n  Backup: ${backup}`);
+   }
+   c.captions=fromFile;
+   write(videoJson,c);
  }
  const res=build(dir);
  recordBuildState(dir);
@@ -72,9 +82,20 @@ try {
    fs.copyFileSync(source,path.join(dest,'assets','gravacao-original'+path.extname(source).toLowerCase()));
    const sourceVideo=probe.streams.find(s=>s.codec_type==='video');
    const hdr=['arib-std-b67','smpte2084'].includes(sourceVideo.color_transfer);
-   if(hdr && (process.platform!=='darwin' || !capture('ffmpeg',['-hide_banner','-filters']).includes('scale_vt'))) throw new Error('Esta gravação é HDR. A importação precisa de conversão HDR para SDR compatível com as cores da prévia. O original foi preservado.');
-   const inputOptions=hdr?['-hwaccel','videotoolbox','-hwaccel_output_format','videotoolbox_vld']:[];
-   const filter=hdr?`scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709,hwdownload,format=${sourceVideo.pix_fmt.includes('10')?'p010le':'nv12'},format=yuv420p,fps=60`:'fps=60';
+   // HDR para SDR: VideoToolbox no macOS; zscale + tonemap (libzimg) nos demais sistemas.
+   const ffFilters=hdr?capture('ffmpeg',['-hide_banner','-filters']):'';
+   const hasFilter=(name)=>new RegExp(`\\s${name}\\s`).test(ffFilters);
+   const hdrMethod=!hdr?null:(process.platform==='darwin' && hasFilter('scale_vt'))?'videotoolbox':(hasFilter('zscale') && hasFilter('tonemap'))?'zscale':null;
+   if(hdr && !hdrMethod) throw new Error('Esta gravação é HDR. A conversão HDR para SDR precisa do VideoToolbox (macOS) ou de um ffmpeg com os filtros zscale e tonemap. O original foi preservado.');
+   const inputOptions=hdrMethod==='videotoolbox'?['-hwaccel','videotoolbox','-hwaccel_output_format','videotoolbox_vld']:[];
+   const hdrPrimaries=sourceVideo.color_primaries && sourceVideo.color_primaries!=='unknown'?sourceVideo.color_primaries:'bt2020';
+   const hdrMatrix=sourceVideo.color_space && sourceVideo.color_space!=='unknown'?sourceVideo.color_space:'bt2020nc';
+   const hdrRange=sourceVideo.color_range==='pc'?'pc':'tv';
+   const filter=hdrMethod==='videotoolbox'
+     ?`scale_vt=color_matrix=bt709:color_primaries=bt709:color_transfer=bt709,hwdownload,format=${sourceVideo.pix_fmt.includes('10')?'p010le':'nv12'},format=yuv420p,fps=60`
+     :hdrMethod==='zscale'
+       ?`setparams=color_primaries=${hdrPrimaries}:color_trc=${sourceVideo.color_transfer}:colorspace=${hdrMatrix}:range=${hdrRange},zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,fps=60`
+       :'fps=60';
    const colorOptions=hdr?['-color_primaries','bt709','-color_trc','bt709','-colorspace','bt709']:[];
    run('ffmpeg',['-n','-hide_banner','-loglevel','error',...inputOptions,'-i',source,'-map','0:v:0','-map','0:a?','-vf',filter,'-c:v','libx264','-preset','fast','-crf','18','-g','30','-keyint_min','30','-sc_threshold','0','-pix_fmt','yuv420p',...colorOptions,'-c:a','aac','-b:a','192k','-movflags','+faststart',path.join(dest,'assets','gravacao.mp4')]);
    const originalDuration=duration;
@@ -93,7 +114,7 @@ try {
    fs.writeFileSync(path.join(dest,'STORYBOARD.md'),`# ${name}\n\nPlano pendente da transcrição e revisão da gravação.\n`);
    fs.writeFileSync(path.join(dest,'assets','MEDIA.md'),`# Mídia\n\nGravação recebida: assets/gravacao-original${path.extname(source).toLowerCase()}.\nCópia normalizada: assets/gravacao.mp4.\nA fala e os dados das cenas devem vir desta gravação.\n`);
    write(path.join(dest,'plano.json'),{status:'rascunho',approved:false,duration,scenes:[],notes:'Apresentar plano de cenas para aprovação antes de implementar animações sobre a gravação.'});
-   write(path.join(dest,'source.json'),{originalFile:path.basename(source),originalDuration,duration,importedAt:new Date().toISOString(),hasAudio:probe.streams.some(s=>s.codec_type==='audio'),sourceTransfer:sourceVideo.color_transfer,hdrToSdr:hdr,normalization:`H.264, 60 fps, áudio original transcodificado uma vez${hdr?', HDR para SDR BT.709 via VideoToolbox':''}`});
+   write(path.join(dest,'source.json'),{originalFile:path.basename(source),originalDuration,duration,importedAt:new Date().toISOString(),hasAudio:probe.streams.some(s=>s.codec_type==='audio'),sourceTransfer:sourceVideo.color_transfer,hdrToSdr:hdr,hdrMethod,normalization:`H.264, 60 fps, áudio original transcodificado uma vez${hdr?`, HDR para SDR BT.709 via ${hdrMethod==='videotoolbox'?'VideoToolbox':'zscale + tonemap (hable)'}`:''}`});
    const meta=read(path.join(dest,'meta.json'));meta.name=name;meta.id=`video-${name}`;write(path.join(dest,'meta.json'),meta);
    fs.writeFileSync(path.join(dest,'BRIEF.md'),`---\nworkflow: general-video\nflow: automation\nstoryboard: yes\n---\n\n# ${name}\n\nGravação original preservada. Tela dividida, animações acima e gravação abaixo. Planejar com transcrição real, sem inventar conteúdo. Sem Arcads. Aprovar plano e enquadramento antes de implementar.\n`);
    try {
@@ -154,7 +175,7 @@ try {
      fps:Number(getFlag('--fps') ?? 30),
      quality:Number(getFlag('--quality') ?? 1),
    });
-   console.log(`Recorte automático (Apple Vision) concluído: ${res.relativePath} (${res.frames} quadros, ${res.width}x${res.height}, ${res.duration}s).`);
+   console.log(`Recorte automático (${res.method ?? 'segmentação'}) concluído: ${res.relativePath} (${res.frames} quadros, ${res.width}x${res.height}, ${res.duration}s).`);
  } else if(command==='draft-scenes') {
    const dir=project(args[0]);
    const dryRun=args.slice(1).includes('--dry-run');
@@ -313,8 +334,11 @@ try {
    if(!include.includes('index.html')) throw new Error('index.html ausente para empacotar.');
    run('zip',['-r','-q',zipOut,...include,'-x','*.DS_Store','*/.DS_Store'],dir);
    console.log(`Pacote OpenMotion/HyperFrames exportado: ${zipOut}`);
+ } else if(command==='custo') {
+   const rep=estimateProjectCost(project(args[0]),root);
+   console.log(args.includes('--json')?JSON.stringify(rep,null,2):formatCostReport(rep));
  } else if(command==='doctor') {
    const rep=runDoctor(root,{json:args.includes('--json')});
    if(!rep.ok) process.exitCode=1;
- } else console.log('Comandos: new <nome> <gravação> | frame-auto <nome> [--dry-run] | media-prep <nome> <video> [--name n] | sync <nome> [--dry-run] | trim-silence <nome> | transcribe <nome> [modelo] | direction <nome> | build [nome] [--no-sync] [--safe-zones] | audio-master <nome> [trilha] | preview [nome] [--safe-zones] | check [nome] | qa-rhythm [nome] | render [nome] | export-zip [nome] | stop [nome] | doctor. Sem nome, usa template.');
+ } else console.log('Comandos: new <nome> <gravação> | frame-auto <nome> [--dry-run] | media-prep <nome> <video> [--name n] | sync <nome> [--dry-run] | trim-silence <nome> | transcribe <nome> [modelo] | direction <nome> | build [nome] [--no-sync] [--safe-zones] | audio-master <nome> [trilha] | preview [nome] [--safe-zones] | check [nome] | qa-rhythm [nome] | render [nome] | export-zip [nome] | custo [nome] [--json] | stop [nome] | doctor. Sem nome, usa template.');
 } catch(e) { console.error(`Não foi possível concluir: ${e.message}`);process.exitCode=1; }

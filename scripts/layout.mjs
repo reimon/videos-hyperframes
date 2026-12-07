@@ -22,6 +22,7 @@ function renderHighlightedText(text, highlight, markId) {
 
 export function build(project) {
   const c=JSON.parse(fs.readFileSync(path.join(project,'video.json'),'utf8'));
+  if(Array.isArray(c.personTrack) && c.personTrack.length && c.composition!=='scenes') console.warn('Aviso: personTrack só é aplicado com composition "scenes"; nesta composição ele é ignorado.');
   if(c.composition==='narrated-plan') return buildFilm(project,c);
   if(c.composition==='scenes') return buildScenes(project,c);
   const duration=num(c.duration,'duration');

@@ -8,6 +8,7 @@ import path from 'node:path';
 import {recordingStyle} from './style.mjs';
 import {PLATFORM_SAFE_ZONES, universalSafeZone} from './auto_frame.mjs';
 import {ensureThreeVendor, buildStage3DSubcomp, buildCutoutLayerSubcomp, buildVirtualStudio3DSubcomp} from './scenes_3d.mjs';
+import {normalizePersonTrack, personTrackTimeline} from './person_track.mjs';
 
 const E = v => String(v ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const J = v => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -561,6 +562,11 @@ export function buildScenes(project, c) {
     if (hold != null && at + .55 + hold < D) main.push(`tl.to('${punchTarget}',{scale:1,duration:.7,ease:'power2.inOut'},${r2(at + .55 + hold)});`);
     ev(at, 'punch', `zoom ${scale}`);
   });
+  // Trilha da pessoa: operações sem custo (cor e luz) entram na timeline; as pagas ficam pendentes.
+  const personEntries = normalizePersonTrack({...c, duration:D});
+  const personTl = personTrackTimeline(personEntries, D, '#recording');
+  main.push(...personTl.lines);
+  personTl.events.forEach(e => ev(e.t, e.kind, e.label));
   main.push(`tl.fromTo('#progress',{scaleX:0},{scaleX:1,duration:${r2(D)},ease:'none',immediateRender:false},0);`);
 
   const fit = c.layout?.fit ?? 'contain', pos = c.layout?.objectPosition ?? '50% 50%';
@@ -609,5 +615,5 @@ export function buildScenes(project, c) {
     lastSfx = e.t;
   }
   fs.writeFileSync(path.join(project, 'sfx-cues.json'), JSON.stringify(sfxCues, null, 2) + '\n');
-  return {duration:D, scenes:scenes.length, dynamicModes:hasDynamicModes, captionGroups:groups.length, events:events.length, sfxCues:sfxCues.length, punchIns:(c.punchIns ?? []).length, composition:'scenes'};
+  return {duration:D, scenes:scenes.length, dynamicModes:hasDynamicModes, captionGroups:groups.length, events:events.length, sfxCues:sfxCues.length, punchIns:(c.punchIns ?? []).length, personTrack:{aplicadas:personEntries.length - personTl.pending.length, pendentes:personTl.pending.map(e => `${e.op} ${e.start}-${e.end}s`)}, composition:'scenes'};
 }

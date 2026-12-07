@@ -1,9 +1,13 @@
-// Recorte automático de pessoa sem tela verde usando Apple Vision (macOS)
+// Recorte automático de pessoa sem tela verde: Apple Vision no macOS,
+// MediaPipe ou rembg (scripts/segment_person.py) nos demais sistemas.
 // Gera vídeo packed RGB+Alpha lado a lado (GOP 15, 30fps) pronto para cutout-layer e virtual-studio-3d.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const SEGMENT_PY = path.join(path.dirname(fileURLToPath(import.meta.url)), 'segment_person.py');
 
 function probeDimensions(videoPath) {
   const res = spawnSync(
@@ -78,10 +82,28 @@ JSON.stringify({ total: files.length, segmented: okCount });
     if (res.error || res.status !== 0) {
       throw new Error(`Erro na segmentação Apple Vision: ${res.stderr?.trim() || res.error?.message}`);
     }
-    return JSON.parse((res.stdout || '{}').trim());
+    return { ...JSON.parse((res.stdout || '{}').trim()), method: 'apple-vision' };
   } finally {
     fs.rmSync(scriptFile, { force: true });
   }
+}
+
+function segmentFramesWithPython(rgbDir, maskDir, qualityLevel = 1) {
+  const res = spawnSync('python3', [SEGMENT_PY, rgbDir, maskDir, '--quality', String(Number(qualityLevel))], {
+    encoding: 'utf8',
+    timeout: 1800000,
+    maxBuffer: 8 * 1024 * 1024,
+  });
+  if (res.error || res.status !== 0) {
+    throw new Error(`Erro na segmentação de pessoa: ${res.stderr?.trim() || res.error?.message}`);
+  }
+  const lines = (res.stdout || '').trim().split('\n');
+  return JSON.parse(lines[lines.length - 1] || '{}');
+}
+
+function segmentFrames(rgbDir, maskDir, qualityLevel = 1) {
+  if (process.platform === 'darwin') return segmentFramesWithAppleVision(rgbDir, maskDir, qualityLevel);
+  return segmentFramesWithPython(rgbDir, maskDir, qualityLevel);
 }
 
 export function generatePersonCutout(inputVideo, outputPackedMp4, opts = {}) {
@@ -124,7 +146,7 @@ export function generatePersonCutout(inputVideo, outputPackedMp4, opts = {}) {
     }
 
     // 2. Gera máscaras de segmentação em lote
-    const segStats = segmentFramesWithAppleVision(rgbDir, maskDir, quality);
+    const segStats = segmentFrames(rgbDir, maskDir, quality);
     if (!segStats.segmented) {
       throw new Error('Nenhuma pessoa detectada nos quadros para recorte automático.');
     }
@@ -154,6 +176,7 @@ export function generatePersonCutout(inputVideo, outputPackedMp4, opts = {}) {
       ok: true,
       outputPath: outputPackedMp4,
       frames: segStats.segmented,
+      method: segStats.method,
       fps,
       width: outMeta.width,
       height: outMeta.height,

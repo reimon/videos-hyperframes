@@ -1,6 +1,6 @@
 # Estúdio de vídeos
 
-Pasta de trabalho: `/Users/remon/devpro/videos-hyperframes`.
+Pasta de trabalho: a raiz deste repositório (onde está o `package.json`).
 
 HyperFrames e GSAP para vídeos verticais com animações acima, gravação abaixo e legendas sincronizadas com a fala. Sem Arcads.
 
@@ -23,7 +23,7 @@ O template de demonstração tem 10 segundos e narração sintética identificad
 Execute na pasta do estúdio:
 
 ```bash
-cd /Users/remon/devpro/videos-hyperframes
+cd caminho/para/videos-hyperframes
 npm run doctor
 npm run preview
 ```
@@ -54,7 +54,7 @@ npm run export:zip -- meu-primeiro-video
 
 O exemplo de caminho precisa ser substituído pelo arquivo real. O nome deve conter letras minúsculas, números e hífens. Um nome que já existe é recusado para evitar sobrescrita.
 
-Transcrição: o modelo padrão é `small`, já disponível neste Mac. Para usar outro:
+Transcrição: o modelo padrão é `small` (baixado pelo Whisper no primeiro uso). Para usar outro:
 
 ```bash
 npm run transcribe -- meu-primeiro-video medium
@@ -77,12 +77,18 @@ Para fechar a prévia:
 npm run stop -- meu-primeiro-video
 ```
 
+## macOS e Linux
+
+- Gravações HDR (HLG ou PQ, como as de iPhone) são convertidas para SDR BT.709 na importação: pelo VideoToolbox no macOS e por `zscale` + `tonemap` nos demais sistemas. O ffmpeg precisa ter esses filtros (`ffmpeg -filters | grep -E "zscale|tonemap"`).
+- O recorte de pessoa (`npm run cutout:auto`) usa Apple Vision no macOS. Em Linux usa `scripts/segment_person.py`, que precisa de um destes pacotes Python: `pip install mediapipe opencv-python` (versão do MediaPipe que ainda ofereça `mp.solutions`) ou `pip install "rembg[cpu]"`.
+- O enquadramento automático usa Apple Vision no macOS e OpenCV (`opencv-python`) nos demais; sem ele, centraliza a gravação.
+
 ## O que editar
 
 | Arquivo | Conteúdo |
 |---|---|
 | `video.json` | Títulos, cores, proporção da tela, gravação e blocos de animação |
-| `legendas.json` | Legendas revisáveis, com início e fim por palavra |
+| `legendas.json` | Legendas revisáveis, com início e fim por palavra. É a fonte das legendas: a cada `build` o conteúdo é copiado para `video.json.captions`, e alterações feitas direto em `video.json.captions` são substituídas (com aviso e backup em `work/`) |
 | `transcricao-original.json` | Saída original do Whisper, preservada |
 | `transcricao.txt` | Texto da fala para revisão |
 | `plano.json` | Plano de cenas e estado da aprovação |
@@ -92,6 +98,24 @@ npm run stop -- meu-primeiro-video
 | `compositions/split-screen.html` | Tela dividida e timeline GSAP geradas |
 
 Edite `video.json` e rode `npm run build -- nome`. O HTML é gerado de novo, portanto alterações feitas diretamente nele podem ser sobrescritas. Edições no Studio também modificam esse HTML; transfira os ajustes permanentes para `video.json` ou para o gerador antes de reconstruir.
+
+## Trilha da pessoa (`personTrack`)
+
+Mudanças na gravação presas às palavras da fala, em `video.json` (requer `composition: "scenes"`). Cada entrada tem uma janela e uma operação:
+
+```json
+"personTrack": [
+  {"from": "word:12", "to": "word:40:end", "grade": "quente"},
+  {"at": {"palavra": "agora", "ocorrencia": 2}, "to": 30, "grade": {"preset": "cinema", "brilho": 1.05}},
+  {"range": "all", "face": {}},
+  {"from": 41, "to": 55, "wardrobe": {"roupa": "camisa-azul", "modelo": "kling-flash"}}
+]
+```
+
+- Âncoras: segundos, `"word:N"` (início da N-ésima palavra das legendas), `"word:N:end"`, `{"palavra": "...", "ocorrencia": N, "borda": "start"|"end"}`, `"start"`, `"end"` ou `"range": "all"`.
+- `grade` (sem custo): cor e luz da gravação aplicadas no build por filtro animado no GSAP, com transição (`"transicao"`, padrão 0,6 s). Presets: `natural`, `quente`, `frio`, `contraste`, `suave`, `vivo`, `pb`, `cinema`; ajuste fino com `brilho`, `contraste`, `saturacao`, `sepia` e `matiz`. Janelas de cor não podem se sobrepor.
+- `face`, `wardrobe`, `avatar` e `set` dependem de APIs pagas: o build as lista como pendentes e não as aplica.
+- `npm run custo -- <projeto>` orça essas operações sem chamar nenhuma API, com preços e margens de `config/precos-api.json` (edite quando os fornecedores mudarem a tabela). `--json` devolve o orçamento em JSON.
 
 ## Ajustar o enquadramento
 
@@ -115,6 +139,8 @@ Veja `template/video.json` e `EXEMPLOS.md`. A animação fica em uma cena reutil
 ## Organização
 
 `template/` é a base reutilizável. `videos/` recebe os trabalhos. `scripts/` importa, transcreve e gera as composições. As dependências ficam instaladas uma vez na raiz e são fixadas no `package-lock.json`.
+
+`hypit/` e `openmontage/` são submódulos Git fixados em commits dos projetos originais ([hypit-ai/hypit](https://github.com/hypit-ai/hypit) e [calesthio/OpenMontage](https://github.com/calesthio/OpenMontage)). Ao clonar, use `git clone --recurse-submodules`; num checkout existente, rode `npm run setup:submodules`. Para atualizar um deles, entre na pasta, faça `git checkout <commit>` e registre a nova versão com `git add hypit` (ou `openmontage`) no repositório do estúdio. Não edite arquivos dentro dos submódulos: as alterações não entram no repositório do estúdio.
 
 Não altere o template para um vídeo específico. Crie uma pasta nova e faça os ajustes nela.
 

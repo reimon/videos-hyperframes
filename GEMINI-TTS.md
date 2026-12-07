@@ -1,10 +1,10 @@
-# Gemini TTS no Mac
+# Gemini TTS
 
 Modelo: `gemini-3.8-flash-tts`. Voz inicial: `Charon`, masculina. Direção: português brasileiro, conversa natural, ritmo moderado e pausas curtas. Integração com o motor `media-use` do HyperFrames, sem troca automática de provedor.
 
 A chave fica fora do projeto: `~/.config/videos-hyperframes/gemini-tts.env`, permissão 600; pasta com permissão 700. Os scripts não imprimem a chave. Não inserir credenciais em roteiros, composições ou commits.
 
-Na pasta `/Users/remon/devpro/videos-hyperframes`:
+Na raiz deste repositório:
 
 ```sh
 npm run tts:doctor

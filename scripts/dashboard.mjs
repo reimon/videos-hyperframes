@@ -45,6 +45,10 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const UI_HTML_PATH = path.join(__dirname, 'dashboard_ui.html');
+const UI_ASSETS = {
+  'dashboard_ui.css': { file: path.join(__dirname, 'dashboard_ui.css'), mime: 'text/css; charset=utf-8' },
+  'dashboard_ui.js': { file: path.join(__dirname, 'dashboard_ui.js'), mime: 'text/javascript; charset=utf-8' },
+};
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ALLOWED_ACTIONS = new Set([
   'sync',
@@ -212,6 +216,54 @@ function getProjectDetail(root, slug) {
   };
 }
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+const SIMPLE_FORM_TYPES = ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data'];
+
+function hostnameOf(hostHeader) {
+  try {
+    return new URL(`http://${hostHeader}`).hostname;
+  } catch {
+    return '';
+  }
+}
+
+// Bloqueia CSRF de outros sites e DNS rebinding: o painel só atende o próprio host local.
+export function checkRequestOrigin(req) {
+  const host = String(req.headers?.host ?? '');
+  if (host && !LOOPBACK_HOSTS.has(hostnameOf(host))) {
+    return 'Host não permitido. Acesse o painel por 127.0.0.1 ou localhost.';
+  }
+  const origin = req.headers?.origin;
+  if (origin !== undefined) {
+    let o;
+    try {
+      o = new URL(String(origin));
+    } catch {
+      return 'Origem não permitida.';
+    }
+    if (!LOOPBACK_HOSTS.has(o.hostname) || (host && o.host !== host)) {
+      return 'Origem não permitida.';
+    }
+  }
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+    const ct = String(req.headers?.['content-type'] ?? '').toLowerCase();
+    if (SIMPLE_FORM_TYPES.some((t) => ct.startsWith(t))) {
+      return 'Tipo de conteúdo não aceito. Use application/json.';
+    }
+  }
+  return null;
+}
+
+// Resolve um caminho relativo garantindo que ele permaneça dentro da pasta do projeto.
+export function resolveInsideProject(root, slug, relPath) {
+  const baseDir = path.resolve(root, 'videos', slug);
+  const filePath = path.resolve(baseDir, String(relPath));
+  if (!filePath.startsWith(baseDir + path.sep)) {
+    throw new Error('Caminho fora da pasta do projeto.');
+  }
+  return filePath;
+}
+
 function sendJson(res, status, data) {
   const body = JSON.stringify(data);
   res.writeHead(status, {
@@ -328,11 +380,27 @@ export async function handleDashboardRequest(root, req, res) {
   try {
     const url = new URL(req.url, 'http://127.0.0.1');
     const p = url.pathname;
+    const blocked = checkRequestOrigin(req);
+    if (blocked) {
+      sendJson(res, 403, { ok: false, error: blocked });
+      return;
+    }
 
     if (req.method === 'GET' && p === '/') {
       const html = fs.readFileSync(UI_HTML_PATH, 'utf8');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(html);
+      return;
+    }
+    if (req.method === 'GET' && p.startsWith('/ui/')) {
+      const asset = UI_ASSETS[p.slice('/ui/'.length)];
+      if (!asset) {
+        sendJson(res, 404, { error: 'Arquivo da interface não encontrado.' });
+        return;
+      }
+      const content = fs.readFileSync(asset.file, 'utf8');
+      res.writeHead(200, { 'Content-Type': asset.mime, 'Cache-Control': 'no-cache' });
+      res.end(content);
       return;
     }
     if (req.method === 'GET' && p === '/api/assets/manrope.ttf') {
@@ -782,7 +850,14 @@ export async function handleDashboardRequest(root, req, res) {
       if (action === 'brand-apply' && body.brand) cliArgs.push(String(body.brand));
       if (action === 'build' && body.safeZones) cliArgs.push(`--safe-zones=${String(body.safeZones)}`);
       if (action === 'audio-master') {
-        if (body.bgmPath) cliArgs.push(path.join(root, 'videos', slug, String(body.bgmPath)));
+        if (body.bgmPath) {
+          try {
+            cliArgs.push(resolveInsideProject(root, slug, body.bgmPath));
+          } catch (err) {
+            sendJson(res, 400, { ok: false, error: err.message });
+            return;
+          }
+        }
         if (body.preset) cliArgs.push('--preset', String(body.preset));
       }
       const job = createJob({
@@ -965,7 +1040,14 @@ export async function handleDashboardRequest(root, req, res) {
       if (action === 'brand-apply' && body.brand) cliArgs.push(String(body.brand));
       if (action === 'build' && body.safeZones) cliArgs.push(`--safe-zones=${String(body.safeZones)}`);
       if (action === 'audio-master') {
-        if (body.bgmPath) cliArgs.push(path.join(root, 'videos', slug, String(body.bgmPath)));
+        if (body.bgmPath) {
+          try {
+            cliArgs.push(resolveInsideProject(root, slug, body.bgmPath));
+          } catch (err) {
+            sendJson(res, 400, { ok: false, error: err.message });
+            return;
+          }
+        }
         if (body.preset) cliArgs.push('--preset', String(body.preset));
       }
       const result = await runNodeScriptAsync(cliArgs, root);

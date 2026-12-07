@@ -95,14 +95,17 @@ export function runDoctor(root, opts = {}) {
     'OpenMontage (.venv)',
     omVer ? 'ok' : 'aviso',
     omVer ? `${omVer} em openmontage/.venv` : 'ambiente não encontrado',
-    omVer ? null : 'Configure openmontage/.venv para pipelines declarativos.'
+    omVer ? null : fs.existsSync(path.join(root, 'openmontage', 'setup.py'))
+      ? 'Configure openmontage/.venv para pipelines declarativos.'
+      : 'Rode npm run setup:submodules e depois configure openmontage/.venv.'
   );
   const hypitBin = path.join(root, 'hypit', 'hypit');
   add(
     'Python & Orquestração',
     'Hypit (engenharia reversa)',
     fs.existsSync(hypitBin) ? 'ok' : 'aviso',
-    fs.existsSync(hypitBin) ? './hypit/hypit disponível' : 'ausente'
+    fs.existsSync(hypitBin) ? './hypit/hypit disponível' : 'ausente',
+    fs.existsSync(hypitBin) ? null : 'Rode npm run setup:submodules (git submodule update --init).'
   );
 
   // 4. Biblioteca de Áudio e Ativos

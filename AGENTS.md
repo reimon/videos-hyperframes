@@ -2,7 +2,7 @@
 
 ## Preferências do usuário
 
-- Trabalhar todos os vídeos deste fluxo em `/Users/remon/devpro/videos-hyperframes`.
+- Trabalhar todos os vídeos deste fluxo na raiz deste repositório (pasta com o `package.json` do estúdio).
 - Usar HyperFrames e GSAP. Não usar Arcads, nem para análise, salvo pedido explícito posterior.
 - Português brasileiro natural. Não usar travessões. Não inventar experiências, opiniões, números ou histórias do usuário.
 - Visual: tela vertical dividida; animações explicativas acima e gravação do usuário abaixo; movimentos suaves e sincronização com a fala.
@@ -34,6 +34,7 @@ Apresente o plano e o enquadramento antes de implementar o vídeo real, conforme
 - Prévia, check, snapshot e render devem ler o HTML salvo, sem reconstruir nem perder edições do Studio. `build` é explícito e requer preservar essas edições primeiro.
 
 ## Orquestração com OpenMontage e Engenharia Reversa com Hypit
+- `hypit/` e `openmontage/` são submódulos Git fixados em commits. Se estiverem vazios, rode `npm run setup:submodules`. Não edite arquivos dentro deles.
 - O Hypit (`hypit/`) é o motor especializado em engenharia reversa de vídeos de referência e extração de partituras/blueprints temporais ancorados em palavras (`.svml`). Executável local: `./hypit/hypit`.
 - O OpenMontage (`openmontage/`) é o framework oficial de orquestração de produção de vídeo, coordenação de pipelines declarativos (`openmontage/pipeline_defs/`) e controle de qualidade (QA com 164 ferramentas em `openmontage/tools/`). Ambiente Python dedicado: `openmontage/.venv/bin/python` com `PYTHONPATH=openmontage`.
 - Ao analisar ou processar referências em vídeo (Reels, Shorts, TikTok), usar as diretrizes conjuntas de Hypit e `openmontage/skills/meta/video-reference-analyst.md`.

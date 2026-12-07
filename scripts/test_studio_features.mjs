@@ -12,7 +12,10 @@ import { normalizeVideoForRender, measureMaxKeyframeGap } from './media_prep.mjs
 import { runDoctor } from './doctor.mjs';
 import { listBrands, applyBrandToProject } from './brands.mjs';
 import { draftScenesForProject } from './draft_scenes.mjs';
-import { handleDashboardRequest } from './dashboard.mjs';
+import { handleDashboardRequest, checkRequestOrigin, resolveInsideProject } from './dashboard.mjs';
+import { resolveAnchor, normalizePersonTrack, personTrackTimeline, filterString, GRADE_PRESETS } from './person_track.mjs';
+import { estimateProjectCost, formatCostReport } from './cost_estimate.mjs';
+import { createRequire } from 'node:module';
 import { saveProjectScenes, saveProjectCaptions, listProjectAssets } from './project_editor.mjs';
 import { saveUploadedAsset, listProjectMediaDetailed, listSharedLibrary } from './media_library.mjs';
 import { createJob, attachSseClient } from './job_runner.mjs';
@@ -459,8 +462,16 @@ test('dashboard handler responde HTML completo, APIs, nextStep e proteção de m
     return { status, body };
   };
 
-  const htmlRes = await invoke('GET', '/');
-  assert.equal(htmlRes.status, 200);
+  const pageRes = await invoke('GET', '/');
+  assert.equal(pageRes.status, 200);
+  assert.ok(pageRes.body.includes('<link rel="stylesheet" href="/ui/dashboard_ui.css">'));
+  assert.ok(pageRes.body.includes('<script src="/ui/dashboard_ui.js"></script>'));
+  const cssRes = await invoke('GET', '/ui/dashboard_ui.css');
+  assert.equal(cssRes.status, 200);
+  const jsRes = await invoke('GET', '/ui/dashboard_ui.js');
+  assert.equal(jsRes.status, 200);
+  assert.equal((await invoke('GET', '/ui/../dashboard.mjs')).status, 404);
+  const htmlRes = { status: pageRes.status, body: pageRes.body + jsRes.body };
   assert.ok(htmlRes.body.includes('Dublo'));
   assert.ok(htmlRes.body.includes('/api/assets/brand/dublo-mark-favicon.svg'));
   assert.ok(htmlRes.body.includes('Timeline NLE'));
@@ -481,8 +492,7 @@ test('dashboard handler responde HTML completo, APIs, nextStep e proteção de m
   assert.ok(htmlRes.body.includes('Com meu Avatar'));
   assert.ok(htmlRes.body.includes('Só minha voz (sem aparecer)'));
   assert.ok(htmlRes.body.includes('closedby="any"'));
-  const scriptMatch = htmlRes.body.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(scriptMatch, 'DASHBOARD_HTML deve conter bloco <script>');
+  const scriptMatch = [null, jsRes.body];
   assert.doesNotThrow(() => new Function(scriptMatch[1]), 'JS inline do dashboard deve compilar sem erros');
   assert.equal(/\besc\(/.test(scriptMatch[1]), false, 'Usar escHtml() e nunca esc() indefinido no dashboard');
   assert.equal((scriptMatch[1].match(/function splitSceneAtPlayhead/g) || []).length, 1, 'splitSceneAtPlayhead não deve estar duplicada');
@@ -1018,5 +1028,146 @@ test('brand_voice_session persiste conversa, atualiza Brand Kit e gera recomenda
     }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('dashboard recusa outras origens, hosts externos e corpos de formulário (CSRF e DNS rebinding)', async () => {
+  const req = (method, headers) => ({ method, headers });
+  assert.equal(checkRequestOrigin(req('POST', {})), null, 'cliente local sem Origin (CLI e testes) continua aceito');
+  assert.equal(checkRequestOrigin(req('POST', { host: '127.0.0.1:4590', origin: 'http://127.0.0.1:4590', 'content-type': 'application/json' })), null);
+  assert.equal(checkRequestOrigin(req('POST', { host: 'localhost:4590', origin: 'http://localhost:4590', 'content-type': 'application/octet-stream' })), null);
+  assert.equal(checkRequestOrigin(req('GET', { host: '[::1]:4590' })), null);
+  assert.ok(checkRequestOrigin(req('POST', { host: '127.0.0.1:4590', origin: 'https://site-malicioso.example' })));
+  assert.ok(checkRequestOrigin(req('POST', { host: '127.0.0.1:4590', origin: 'http://127.0.0.1:9999' })), 'outra porta local é outra origem');
+  assert.ok(checkRequestOrigin(req('POST', { host: '127.0.0.1:4590', origin: 'null' })));
+  assert.ok(checkRequestOrigin(req('GET', { host: 'rebind.example:4590' })), 'Host externo indica DNS rebinding');
+  assert.ok(checkRequestOrigin(req('POST', { host: '127.0.0.1:4590', 'content-type': 'text/plain;charset=UTF-8' })));
+  assert.ok(checkRequestOrigin(req('POST', { 'content-type': 'application/x-www-form-urlencoded' })));
+  assert.ok(checkRequestOrigin(req('POST', { 'content-type': 'multipart/form-data; boundary=x' })));
+
+  let status = 0, body = '';
+  await handleDashboardRequest(path.resolve('.'), {
+    method: 'POST', url: '/api/action',
+    headers: { host: '127.0.0.1:4590', origin: 'https://site-malicioso.example', 'content-type': 'text/plain' },
+    on() {},
+  }, { writeHead(s) { status = s; }, end(c) { body = String(c ?? ''); } });
+  assert.equal(status, 403);
+  assert.ok(JSON.parse(body).error);
+});
+
+test('resolveInsideProject impede que bgmPath saia da pasta do projeto', () => {
+  const root = path.resolve('.');
+  assert.equal(resolveInsideProject(root, 'meu-video', 'assets/trilha.mp3'), path.join(root, 'videos', 'meu-video', 'assets', 'trilha.mp3'));
+  assert.throws(() => resolveInsideProject(root, 'meu-video', '../outro/assets/trilha.mp3'));
+  assert.throws(() => resolveInsideProject(root, 'meu-video', '/etc/passwd'));
+  assert.throws(() => resolveInsideProject(root, 'meu-video', '.'));
+});
+
+test('personTrack resolve âncoras por segundo, índice de palavra e texto da palavra', () => {
+  const words = [
+    { word: 'Agora', start: 0.5, end: 0.9 },
+    { word: 'olha', start: 1.0, end: 1.3 },
+    { word: 'agora!', start: 2.0, end: 2.4 },
+  ];
+  assert.equal(resolveAnchor(1.25, words, 10), 1.25);
+  assert.equal(resolveAnchor(99, words, 10), 10, 'segundos além do fim ficam no fim');
+  assert.equal(resolveAnchor('start', words, 10), 0);
+  assert.equal(resolveAnchor('end', words, 10), 10);
+  assert.equal(resolveAnchor('word:2', words, 10), 1.0);
+  assert.equal(resolveAnchor('word:2:end', words, 10), 1.3);
+  assert.equal(resolveAnchor({ palavra: 'agora', ocorrencia: 2 }, words, 10), 2.0, 'ignora maiúsculas e pontuação');
+  assert.equal(resolveAnchor({ palavra: 'AGORA', borda: 'end' }, words, 10), 0.9);
+  assert.throws(() => resolveAnchor('word:4', words, 10), /fora das 3 palavras/);
+  assert.throws(() => resolveAnchor({ palavra: 'agora', ocorrencia: 3 }, words, 10), /aparece 2 vez/);
+  assert.throws(() => resolveAnchor('palavra 2', words, 10), /use segundos/);
+});
+
+test('personTrack valida operações e janelas, e só a cor entra sem custo na timeline', () => {
+  const base = { duration: 12, captions: [{ words: [{ word: 'Clareza', start: 0.5, end: 1.1 }, { word: 'na', start: 1.1, end: 1.3 }, { word: 'fala.', start: 1.3, end: 1.9 }] }] };
+  const entries = normalizePersonTrack({ ...base, personTrack: [
+    { range: 'all', face: { modelo: 'bytedance-upscaler' } },
+    { from: 'word:1', to: 'word:3:end', grade: 'quente' },
+    { at: 6, to: 9, grade: { preset: 'cinema', brilho: 1.1 } },
+    { at: { palavra: 'fala' }, to: 4, wardrobe: { roupa: 'camisa-azul' } },
+  ] });
+  assert.deepEqual(entries.map((e) => [e.op, e.start, e.end]), [['face', 0, 12], ['grade', 0.5, 1.9], ['grade', 6, 9], ['wardrobe', 1.3, 4]]);
+  assert.equal(entries.at(2).values.at(0), 1.1, 'ajuste fino sobre o preset');
+  assert.equal(entries.at(2).values.at(1), GRADE_PRESETS.cinema.at(1));
+
+  const tl = personTrackTimeline(entries, 12);
+  assert.equal(tl.lines.length, 4, 'entrada e saída de cada janela de cor');
+  assert.ok(tl.lines.every((l) => l.includes("'#recording'") || l.includes('"#recording"')));
+  assert.ok(tl.lines.every((l) => l.includes('immediateRender:false')), 'seek-safe');
+  assert.deepEqual(tl.pending.map((e) => e.op), ['face', 'wardrobe']);
+  assert.deepEqual(tl.events.map((e) => e.kind), ['look', 'look']);
+
+  assert.throws(() => normalizePersonTrack({ ...base, personTrack: [{ at: 1, grade: 'quente', face: {} }] }), /exatamente uma operação/);
+  assert.throws(() => normalizePersonTrack({ ...base, personTrack: [{ at: 1, grade: 'sepia-total' }] }), /preset de cor desconhecido/);
+  assert.throws(() => normalizePersonTrack({ ...base, personTrack: [{ from: 5, to: 2, grade: 'pb' }] }), /precisa vir depois/);
+  assert.throws(() => normalizePersonTrack({ ...base, personTrack: [{ from: 1, to: 5, grade: 'pb' }, { from: 4, to: 8, grade: 'frio' }] }), /sobrepostas/);
+  assert.throws(() => normalizePersonTrack({ ...base, personTrack: [{ at: 1, grade: { brilho: 3 } }] }), /brilho deve estar entre/);
+});
+
+test('GSAP interpola o filtro de cor da personTrack e volta ao neutro ao recuar (seek-safe)', () => {
+  const require = createRequire(import.meta.url);
+  const { gsap } = require('gsap');
+  const neutral = filterString(GRADE_PRESETS.natural), look = filterString(GRADE_PRESETS.quente);
+  const target = { filter: neutral };
+  const tl = gsap.timeline({ paused: true });
+  tl.fromTo(target, { filter: neutral }, { filter: look, duration: 1, ease: 'none', immediateRender: false }, 2);
+  tl.fromTo(target, { filter: look }, { filter: neutral, duration: 1, ease: 'none', immediateRender: false }, 5);
+  tl.seek(4); assert.equal(target.filter, look);
+  tl.seek(2.5); const mid = target.filter;
+  assert.ok(mid.includes('sepia(0.09)'), `meio da transição: ${mid}`);
+  tl.seek(7); assert.equal(target.filter, neutral);
+  tl.seek(2.5); assert.equal(target.filter, mid, 'mesmo valor no mesmo tempo, em qualquer ordem de seek');
+});
+
+test('buildScenes aplica a cor da personTrack, conta o evento no ritmo e lista operações pagas como pendentes', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    videoJson.personTrack = [
+      { from: 'word:1', to: 4, grade: 'cinema' },
+      { at: 5, to: 8, wardrobe: { roupa: 'terno' } },
+    ];
+    const res = buildScenes(dir, videoJson);
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.ok(html.includes(filterString(GRADE_PRESETS.cinema)));
+    assert.equal(res.personTrack.aplicadas, 1);
+    assert.deepEqual(res.personTrack.pendentes, ['wardrobe 5-8s']);
+    const ritmo = JSON.parse(fs.readFileSync(path.join(dir, 'ritmo.json'), 'utf8'));
+    assert.ok(ritmo.events.some((e) => e.kind === 'look' && e.t === 0.5));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('npm run custo orça as operações pagas pela tabela de preços, sem chamar APIs', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    videoJson.duration = 600;
+    videoJson.personTrack = [
+      { range: 'all', face: {} },
+      { from: 0, to: 600, set: { cenario: 'estudio' } },
+      { from: 100, to: 160, wardrobe: { roupa: 'camisa-azul' } },
+      { from: 200, to: 260, wardrobe: { roupa: 'terno', modelo: 'wan-animate', lipSync: false } },
+      { from: 300, to: 320, grade: 'quente' },
+    ];
+    fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(videoJson));
+    const rep = estimateProjectCost(dir, path.resolve('.'));
+    const cost = (what) => rep.lines.filter((l) => l.what === what).map((l) => l.total);
+    assert.deepEqual(cost('melhorar o rosto'), [19.01]);
+    assert.deepEqual(cost('fundo do cenário (loop gerado, pessoa recortada)'), [0.36]);
+    assert.deepEqual(cost('trocar roupa ou personagem'), [21.62, 15.44]);
+    assert.deepEqual(cost('sincronia labial após a troca'), [1.2]);
+    assert.deepEqual(cost('cor e luz (filtro no HyperFrames)'), [0]);
+    assert.equal(rep.total, 57.63);
+    assert.ok(formatCostReport(rep).includes('Nenhuma API foi chamada'));
+
+    videoJson.personTrack = [{ at: 1, to: 2, avatar: { modelo: 'modelo-inexistente' } }];
+    fs.writeFileSync(path.join(dir, 'video.json'), JSON.stringify(videoJson));
+    assert.throws(() => estimateProjectCost(dir, path.resolve('.')), /não está em config\/precos-api.json/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
