@@ -126,6 +126,15 @@ A tela inicial do dashboard (`npm run dashboard`) é o **Criar vídeo**, uma con
 3. **Roteiro**: a IA local (`scripts/script_writer.mjs`, rota `POST /api/roteiro`) escreve um roteiro novo no estilo escolhido, em blocos de fala com "o que aparece na tela", sem travessões, no tamanho da duração e sem inventar números ou histórias; o que precisa ser conferido vem em "Confira antes". Tudo é editável, e "Ajustar" reescreve só o que for pedido.
 4. **"Posso criar o vídeo com este roteiro?"**: o "Sim" roda o motor do Clonar Vídeo (`/api/clone/start` com `estilo`) e, no fim, `applyStylePlan` troca cenas alternadas por cenas sob medida no estilo, desenhadas pela IA com a inspiração e a receita do tipo (se a IA falhar nos selos, entra o exemplo da receita). O projeto guarda `plano-estilo.json` e `video.json.tipo` como crédito. No caminho "Eu gravo", o roteiro vira teleprompter; depois de enviar a gravação e transcrever, o Editor mostra **Aplicar estilo** (`node scripts/studio.mjs apply-style <nome>`).
 
+### Canais do Instagram e Biblioteca de roteiros
+
+- **Instalação (uma vez):** `npm run setup:canais` cria `.venv-canais/` com Instaloader, browser_cookie3 e Whisper (torch CPU). Sem o pacote `python3-venv` do sistema, use `npm run setup:canais -- --get-pip`. Deixe o Instagram aberto e logado no Chrome: a sessão é lida dali, nunca é pedida senha, e fica em `library/canais/.sessao` (fora do Git).
+- **Aba Canais:** siga perfis por `@perfil` ou link. O estúdio confere uma vez por dia (e no botão **Atualizar agora**), um perfil por vez, com pausas e no máximo 12 Reels por perfil. Se o Instagram pedir pausa, para tudo por 6 h. Mostra novos, **fora da curva** (2x ou mais a mediana de views do perfil), frequência, duração média e histórico de views. "Baixar novos" baixa automaticamente cada Reel novo daquele perfil.
+- **Por Reel:** Baixar (entra também na Biblioteca de referências, sem duplicar), **Analisar e tirar roteiro**, Criar vídeo com este como exemplo, Clonar e Salvar MP4.
+- **Análise:** Whisper transcreve, o ffmpeg mede os cortes e a IA devolve blocos com tempos, estrutura, tipo de gancho, ritmo, hipótese de por que funcionou, 3 ideias de ângulo próprio e o tipo de vídeo do estúdio mais parecido. O custo da IA fica no roteiro.
+- **Aba Roteiros:** busca e filtros (origem, canal, gancho, favoritos), edição, notas, exportar `.md`, **Usar como base no Criar vídeo** e **Copiar estrutura** (só o esqueleto, com o seu tema). Os roteiros escritos no Criar vídeo entram aqui como "meu roteiro". Dados em `library/canais/` e `library/roteiros/`.
+- Use para estudar referências: o roteirista reescreve com outras palavras e não republica conteúdo de terceiros.
+
 ### Layout, custo e novas versões
 
 - **Layout**: `layout.mode: "tela-cheia"` tira a faixa da gravação e centraliza o painel de cenas com as legendas logo abaixo, sobre o fundo da marca. É o padrão do Criar vídeo quando não há pessoa na tela (rascunho, só voz); "Eu gravo" e avatar usam a tela dividida aprovada.

@@ -139,6 +139,7 @@ function updateNavActive() {
   document.getElementById('sbBtnClone')?.classList.toggle('active', appView === 'clone');
   document.getElementById('sbBtnLibrary')?.classList.toggle('active', appView === 'library');
   document.getElementById('sbBtnVoiceBrand')?.classList.toggle('active', appView === 'voicebrand');
+  for (const [id, v] of [['navCanais', 'canais'], ['sbBtnCanais', 'canais'], ['navRoteiros', 'roteiros'], ['sbBtnRoteiros', 'roteiros']]) document.getElementById(id)?.classList.toggle('active', appView === v);
 }
 
 async function setAppView(view) {
@@ -159,6 +160,8 @@ async function setAppView(view) {
     await loadReferenceLibrary();
     return;
   }
+  if (view === 'canais') { renderActiveView(); await loadChannels(); return; }
+  if (view === 'roteiros') { renderActiveView(); await loadScripts(); return; }
   if (view === 'clone' && !libraryState.loaded) {
     loadReferenceLibrary({ silent: true });
   }
@@ -171,6 +174,8 @@ function renderActiveView() {
   else if (appView === 'clone') renderCloneView();
   else if (appView === 'library') renderLibraryView();
   else if (appView === 'voicebrand') renderVoiceBrandView();
+  else if (appView === 'canais') renderChannelsView();
+  else if (appView === 'roteiros') renderScriptsView();
   else renderDetail();
 }
 
@@ -567,6 +572,7 @@ let createState = {
   duracao: 30, marca: '', voz: 'storyboard', titulo: '',
   roteiro: null, check: null, provider: '', escrevendo: false, ajuste: '', mostrarAjuste: false, erro: '',
   iniciado: false, gravando: false, gravacaoSlug: '', layout: '', uso: [], custo: null, custoSlug: '',
+  estruturaBase: '', roteiroBaseId: '',
 };
 
 async function loadCreateTypes() {
@@ -632,7 +638,7 @@ async function createWriteScript(ajuste = '') {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       tipoId: createState.tipoId, inspiracaoSlug: createState.inspiracaoSlug,
-      tema: createState.tema, referencia: createState.referencia?.texto || '',
+      tema: createState.tema, referencia: createState.referencia?.texto || '', estruturaBase: createState.estruturaBase || '',
       duracao: createState.duracao, marca: createState.marca,
       ajuste, roteiroAtual: ajuste ? createState.roteiro : null, providerId: selectedAiProvider,
     }),
@@ -698,7 +704,7 @@ function createConfirm() {
   const r = createState.roteiro;
   if (!r?.blocos?.length) return;
   const texto = r.blocos.map((b) => b.fala.trim()).filter(Boolean).join('\n');
-  const estilo = { tipoId: createState.tipoId, inspiracaoSlug: createState.inspiracaoSlug, roteiro: { ...r, titulo: createState.titulo || r.titulo }, layout: createLayout(), usoRoteiro: createState.uso || [] };
+  const estilo = { tipoId: createState.tipoId, inspiracaoSlug: createState.inspiracaoSlug, roteiro: { ...r, titulo: createState.titulo || r.titulo }, layout: createLayout(), usoRoteiro: createState.uso || [], roteiroBaseId: createState.roteiroBaseId || '' };
   const titulo = createState.titulo || r.titulo || 'novo-video';
   if (createState.voz === 'gravo') { createState.iniciado = true; renderHomeView(); return; }
   // Os demais caminhos usam o motor do Clonar Vídeo, com o plano de estilo junto.
@@ -738,7 +744,7 @@ async function createUploadRecording(input) {
   await refreshAll();
 }
 function createStartOver() {
-  Object.assign(createState, { roteiro: null, check: null, iniciado: false, erro: '', tema: '', referencia: null, refUrl: '', titulo: '', uso: [], custo: null, custoSlug: '' });
+  Object.assign(createState, { roteiro: null, check: null, iniciado: false, erro: '', tema: '', referencia: null, refUrl: '', titulo: '', uso: [], custo: null, custoSlug: '', estruturaBase: '', roteiroBaseId: '' });
   cloneState.estilo = null;
   renderHomeView();
 }
@@ -802,6 +808,7 @@ function crAssistantHtml() {
          ${createState.analisando ? '<p class="cs-hint"><span class="spinner"></span> Lendo o vídeo e extraindo a fala...</p>' : ''}
          ${createState.referencia ? `<p class="cs-hint">✓ ${escHtml(createState.referencia.titulo)}${createState.referencia.palavras ? ` · ${createState.referencia.palavras} palavras. A IA usa as ideias e reescreve com outras palavras.` : ''}</p>` : ''}
          <textarea id="crTema" rows="2" placeholder="Opcional: o que mudar ou focar" oninput="createSet('tema',this.value)">${escHtml(createState.tema)}</textarea>`}
+    ${createState.estruturaBase ? `<p class="cs-hint">✓ Estrutura da Biblioteca de roteiros: ${escHtml(createState.estruturaBase)} <button type="button" class="linklike" onclick="createState.estruturaBase='';createState.roteiroBaseId='';renderHomeView()">tirar</button></p>` : ''}
     <div class="cr-row">
       <span class="cs-label">Duração</span>
       ${[15, 30, 45, 60].map((d) => `<button type="button" class="cmd-chip ${createState.duracao === d ? 'active' : ''}" onclick="createSet('duracao',${d},true)">${d} s</button>`).join('')}
@@ -5269,6 +5276,349 @@ async function startNewVersion() {
     await refreshAll();
   });
   es.onerror = () => {};
+}
+
+/* ==================== CANAIS (Instagram) ==================== */
+let chState = { data: null, loading: false, sel: '', posts: null, filtro: 'novos', postSel: '', novo: '', jobs: {}, msg: {}, erro: '' };
+const fmtN = (n) => (n == null ? '–' : Number(n) >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' mi' : Number(n) >= 1e3 ? (n / 1e3).toFixed(1).replace('.0', '') + ' mil' : String(n));
+const fmtDataCurta = (iso) => { try { return new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }); } catch { return ''; } };
+
+async function loadChannels(keepSel = true) {
+  chState.loading = true;
+  const d = await api('/api/canais').catch(() => null);
+  chState.loading = false;
+  chState.data = d;
+  const total = (d?.canais || []).reduce((s, c) => s + (c.stats?.novos || 0), 0);
+  const badge = document.getElementById('sbCanaisCount');
+  if (badge) { badge.textContent = total; badge.style.display = total ? '' : 'none'; }
+  if (!keepSel || !chState.sel || !(d?.canais || []).some((c) => c.handle === chState.sel)) chState.sel = d?.canais?.[0]?.handle || '';
+  if (d?.jobs?.['canais:atualizar'] && !chState.jobs.atualizar) followChannelJob('atualizar', d.jobs['canais:atualizar']);
+  if (chState.sel) await loadChannelPosts(chState.sel, false);
+  if (appView === 'canais') renderChannelsView();
+}
+async function loadChannelPosts(handle, render = true) {
+  chState.sel = handle;
+  chState.posts = await api('/api/canais/' + encodeURIComponent(handle) + '/posts').catch(() => null);
+  if (render && appView === 'canais') renderChannelsView();
+}
+async function chAdd() {
+  const v = chState.novo.trim();
+  if (!v) return;
+  const r = await api('/api/canais', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle: v }) }).catch((e) => ({ ok: false, error: e.message }));
+  if (!r.ok) { showToast(r.error || 'Não consegui adicionar.'); return; }
+  chState.novo = ''; chState.sel = r.handle;
+  showToast(r.jaExistia ? 'Você já acompanha @' + r.handle : 'Seguindo @' + r.handle + '. Buscando os vídeos...');
+  await loadChannels();
+  if (!r.jaExistia) chRefresh(r.handle);
+}
+async function chPatch(handle, patch) {
+  await api('/api/canais/' + encodeURIComponent(handle), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+  await loadChannels();
+}
+async function chRemove(handle) {
+  if (!confirmInline('chRm-' + handle)) return;
+  await api('/api/canais/' + encodeURIComponent(handle), { method: 'DELETE' });
+  chState.sel = ''; chState.posts = null;
+  await loadChannels(false);
+}
+// Confirmação sem diálogo do navegador: o primeiro clique arma, o segundo confirma.
+const armed = {};
+function confirmInline(key) {
+  if (armed[key] && Date.now() - armed[key] < 4000) { delete armed[key]; return true; }
+  armed[key] = Date.now();
+  showToast('Clique de novo para confirmar.');
+  return false;
+}
+async function chRefresh(handle = '') {
+  if (!chState.data?.ferramentas) { showToast('Instale as ferramentas dos Canais: npm run setup:canais'); return; }
+  const r = await api('/api/canais/atualizar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(handle ? { handle } : {}) }).catch((e) => ({ ok: false, error: e.message }));
+  if (!r.ok) { showToast(r.error || 'Falha ao atualizar.'); return; }
+  followChannelJob('atualizar', r.jobId);
+}
+async function chPostAction(action, code) {
+  if (!chState.data?.ferramentas) { showToast('Instale as ferramentas dos Canais: npm run setup:canais'); return; }
+  const r = await api(`/api/canais/${encodeURIComponent(chState.sel)}/posts/${encodeURIComponent(code)}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ providerId: selectedAiProvider }) }).catch((e) => ({ ok: false, error: e.message }));
+  if (!r.ok) { showToast(r.error || 'Falha.'); return; }
+  followChannelJob(action + ':' + code, r.jobId);
+}
+function followChannelJob(key, jobId) {
+  chState.jobs[key] = jobId; chState.msg[key] = 'Iniciando...';
+  renderChannelsView();
+  let result = null;
+  const es = new EventSource('/api/jobs/' + encodeURIComponent(jobId) + '/stream');
+  es.addEventListener('log', (ev) => {
+    const text = String(JSON.parse(ev.data).text || '');
+    const m = text.match(/CANAIS_RESULT=(\{.*\})/);
+    if (m) { try { result = JSON.parse(m[1]); } catch {} }
+    const last = text.trim().split('\n').filter((l) => l && !l.startsWith('CANAIS_RESULT')).pop();
+    if (last) { chState.msg[key] = last; const el = document.querySelector(`[data-chmsg="${CSS.escape(key)}"]`); if (el) el.textContent = last; }
+  });
+  es.addEventListener('done', async () => {
+    es.close();
+    delete chState.jobs[key];
+    if (result && !result.ok) {
+      chState.erro = result.erro || 'Falhou.';
+      showToast(result.erro || 'Falhou.');
+    } else if (result?.roteiroId) {
+      showToast('Roteiro salvo na Biblioteca de roteiros.');
+    } else if (key === 'atualizar') {
+      const novos = (result?.canais || []).reduce((s, c) => s + (c.novos?.length || 0), 0);
+      showToast(novos ? `${novos} vídeo(s) novo(s).` : 'Canais conferidos, nada novo.');
+    }
+    delete chState.msg[key];
+    await loadChannels();
+  });
+  es.onerror = () => {};
+}
+async function chMarkSeen(code = '') {
+  await api(`/api/canais/${encodeURIComponent(chState.sel)}/visto${code ? '/' + encodeURIComponent(code) : ''}`, { method: 'POST' });
+  await loadChannels();
+}
+function chOpenPost(code) {
+  chState.postSel = chState.postSel === code ? '' : code;
+  const p = (chState.posts?.posts || []).find((x) => x.shortcode === code);
+  if (p?.novo) chMarkSeen(code).then(chScrollPost); else { renderChannelsView(); chScrollPost(); }
+}
+function chScrollPost() { setTimeout(() => document.querySelector('.ch-post')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30); }
+const GANCHO_NOME = { pergunta: 'pergunta', contraste: 'contraste', numero: 'número', promessa: 'promessa', historia: 'história', 'erro-comum': 'erro comum', 'afirmacao-forte': 'afirmação forte', demonstracao: 'demonstração', outro: 'outro' };
+const ganchoNome = (g) => GANCHO_NOME[g] || g;
+async function chUseAsExample(refId) {
+  const ref = await api('/api/library/references/' + encodeURIComponent(refId)).catch(() => null);
+  const it = ref?.item;
+  if (!it) { showToast('Baixe o vídeo primeiro.'); return; }
+  const texto = it.transcript || '';
+  Object.assign(createState, { assuntoModo: 'exemplo', referencia: { titulo: it.title || 'Reel', texto, palavras: texto.split(/\s+/).filter(Boolean).length }, roteiro: null, check: null, iniciado: false });
+  const rt = (chState.posts?.posts || []).find((p) => p.refId === refId)?.roteiroId;
+  if (rt) { const s = await api('/api/roteiros/' + rt).catch(() => null); if (s?.roteiro?.tipoSugerido && !createState.tipoId) createState.tipoId = s.roteiro.tipoSugerido; createState.roteiroBaseId = rt; }
+  if (!texto) showToast('Este vídeo ainda não tem fala transcrita: use "Analisar" antes, ou escreva o assunto.');
+  setAppView('home');
+}
+
+function renderChannelsView() {
+  const pane = document.getElementById('detailPane');
+  if (!pane) return;
+  const d = chState.data;
+  const canais = d?.canais || [];
+  const sel = canais.find((c) => c.handle === chState.sel);
+  const busyAll = Boolean(chState.jobs.atualizar);
+  const est = d?.estado || {};
+  const pausa = est.pausaAte && Date.parse(est.pausaAte) > Date.now();
+
+  const lista = canais.map((c) => `<button type="button" class="ch-item ${c.handle === chState.sel ? 'active' : ''}" onclick="loadChannelPosts('${c.handle}')">
+      <span class="ch-av">${escHtml((c.nome || c.handle).slice(0, 1).toUpperCase())}</span>
+      <span class="ch-name"><b>@${escHtml(c.handle)}</b><small>${c.pausado ? 'pausado' : c.ultimaConferencia ? 'conferido ' + fmtDataCurta(c.ultimaConferencia) : 'ainda não conferido'}</small></span>
+      ${c.stats?.novos ? `<span class="micro-tag ch-new">${c.stats.novos}</span>` : ''}
+    </button>`).join('');
+
+  const setup = d && !d.ferramentas ? `<div class="ch-alert"><b>Falta instalar as ferramentas dos Canais.</b> No terminal do projeto rode <code>npm run setup:canais</code> (instala o Instaloader e o Whisper num ambiente próprio). Depois deixe o Instagram aberto e logado no Chrome.</div>` : '';
+  const alerta = pausa ? `<div class="ch-alert warn">O Instagram pediu uma pausa. A próxima conferência automática fica para depois de ${new Date(est.pausaAte).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}.</div>`
+    : est.ultimoErro?.codigo === 'login' ? `<div class="ch-alert warn">${escHtml(est.ultimoErro.mensagem)}</div>` : '';
+
+  let main = '';
+  if (!canais.length) {
+    main = `<div class="ch-empty"><h3>Acompanhe perfis do Instagram</h3><p>Siga os perfis que inspiram você. O estúdio confere uma vez por dia, mostra os Reels novos e os que estão indo muito melhor que o normal do perfil, e transforma qualquer um em roteiro analisado na sua biblioteca.</p></div>`;
+  } else if (sel) {
+    const ps = chState.posts?.posts || [];
+    const st = chState.posts?.stats || {};
+    const pad = chState.posts?.padroes || {};
+    const filtrados = chState.filtro === 'novos' ? ps.filter((p) => p.novo) : chState.filtro === 'top' ? ps.filter((p) => p.foraDaCurva) : ps;
+    const lista2 = filtrados.length ? filtrados : (chState.filtro === 'novos' ? [] : ps);
+    const post = ps.find((p) => p.shortcode === chState.postSel);
+    const perfil = chState.posts?.perfil;
+    main = `
+      <div class="ch-head">
+        <div>
+          <h3>@${escHtml(sel.handle)} ${perfil?.nome ? `<small>${escHtml(perfil.nome)}</small>` : ''}</h3>
+          <div class="ch-stats">
+            ${perfil?.seguidores != null ? `<span>${fmtN(perfil.seguidores)} seguidores</span>` : ''}
+            <span>${st.total || 0} Reels guardados</span>
+            ${st.postsPorSemana ? `<span>~${st.postsPorSemana} por semana</span>` : ''}
+            ${st.duracaoMedia ? `<span>${st.duracaoMedia} s em média</span>` : ''}
+            ${st.medianaViews ? `<span>mediana ${fmtN(st.medianaViews)} views</span>` : ''}
+          </div>
+        </div>
+        <div class="btn-row">
+          <button type="button" class="sm ${sel.baixarTudo ? 'primary' : 'ghost'}" title="Baixar automaticamente cada Reel novo" onclick="chPatch('${sel.handle}',{baixarTudo:${!sel.baixarTudo}})">${sel.baixarTudo ? '✓ ' : ''}Baixar novos</button>
+          <button type="button" class="sm ghost" onclick="chPatch('${sel.handle}',{pausado:${!sel.pausado}})">${sel.pausado ? 'Retomar' : 'Pausar'}</button>
+          <a class="btn-link sm" href="https://www.instagram.com/${escHtml(sel.handle)}/" target="_blank" rel="noopener">Abrir ↗</a>
+          <button type="button" class="sm ghost danger" onclick="chRemove('${sel.handle}')">Deixar de seguir</button>
+        </div>
+      </div>
+      ${pad.analisados ? `<div class="ch-pattern"><b>Padrões em ${pad.analisados} roteiro(s) analisado(s):</b>
+          ${pad.ganchos?.length ? `ganchos ${pad.ganchos.map(([k, n]) => `${escHtml(ganchoNome(k))} (${n})`).join(', ')}` : ''}
+          ${pad.estruturas?.[0] ? ` · estrutura mais comum: ${escHtml(pad.estruturas[0][0])}` : ''}
+          ${pad.ppmMedio ? ` · ${pad.ppmMedio} palavras/min` : ''}
+          ${st.duracaoCampeoes ? ` · campeões com ~${st.duracaoCampeoes} s` : ''}</div>` : ''}
+      <div class="ch-toolbar">
+        <div class="tabs cs-tabs">
+          ${[['novos', `Novos (${st.novos || 0})`], ['top', `Fora da curva (${(st.foraDaCurva || []).length})`], ['todos', 'Todos']].map(([id, n]) => `<button type="button" class="tab ${chState.filtro === id ? 'active' : ''}" onclick="chState.filtro='${id}';renderChannelsView()">${n}</button>`).join('')}
+        </div>
+        ${st.novos ? `<button type="button" class="sm ghost" onclick="chMarkSeen()">Marcar todos como vistos</button>` : ''}
+      </div>
+      ${chState.filtro === 'novos' && !filtrados.length ? `<p class="cs-hint">Nada novo desde a última conferência. Veja "Todos" ou "Fora da curva".</p>` : ''}
+      <div class="ch-grid">
+        ${lista2.map((p) => {
+          const job = chState.jobs['baixar:' + p.shortcode] || chState.jobs['analisar:' + p.shortcode];
+          return `<button type="button" class="ch-card ${p.shortcode === chState.postSel ? 'active' : ''}" onclick="chOpenPost('${p.shortcode}')">
+            <div class="ch-thumb">${p.thumbUrl ? `<img loading="lazy" src="${p.thumbUrl}" alt="">` : '<span></span>'}
+              <div class="ch-badges">${p.novo ? '<span class="b-new">novo</span>' : ''}${p.foraDaCurva ? '<span class="b-top" title="2x ou mais a mediana de views do perfil">🔥 fora da curva</span>' : ''}${p.roteiroId ? '<span class="b-ok">roteiro</span>' : p.refId ? '<span class="b-ok">baixado</span>' : ''}${job ? '<span class="b-job"><span class="spinner"></span></span>' : ''}</div>
+              ${p.duracao ? `<span class="ch-dur">${Math.round(p.duracao)} s</span>` : ''}
+            </div>
+            <div class="ch-meta"><span>${fmtDataCurta(p.data)}</span><span>▶ ${fmtN(p.views)}</span><span>♥ ${fmtN(p.likes)}</span></div>
+            <div class="ch-cap">${escHtml((p.legenda || '').slice(0, 90))}</div>
+          </button>`;
+        }).join('')}
+      </div>
+      ${post ? renderChannelPostPanel(post) : ''}`;
+  }
+
+  pane.innerHTML = `<div class="ch-view">
+    <section class="ch-side">
+      <div class="ch-add"><input type="text" placeholder="@perfil ou link do perfil" value="${escHtml(chState.novo)}" oninput="chState.novo=this.value" onkeydown="if(event.key==='Enter')chAdd()"><button type="button" class="primary sm" onclick="chAdd()">Seguir</button></div>
+      <div class="ch-list">${lista || '<p class="cs-hint">Nenhum perfil ainda.</p>'}</div>
+      <div class="ch-foot">
+        <button type="button" class="sm" onclick="chRefresh()" ${busyAll ? 'disabled' : ''}>${busyAll ? '<span class="spinner"></span> Conferindo...' : 'Atualizar agora'}</button>
+        ${busyAll ? `<p class="cs-hint" data-chmsg="atualizar">${escHtml(chState.msg.atualizar || '')}</p>` : ''}
+        <p class="cs-hint">Conferência automática 1 vez por dia, um perfil por vez e com pausas, para não sobrecarregar sua conta.${est.ultimaRodada ? ' Última: ' + new Date(est.ultimaRodada).toLocaleString('pt-BR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + '.' : ''}</p>
+      </div>
+    </section>
+    <section class="ch-main">
+      <p class="ch-note">Use para estudar referências. O estúdio reescreve tudo com as suas palavras; não republique vídeos de terceiros.</p>
+      ${setup}${alerta}${main}
+    </section>
+  </div>`;
+}
+
+function renderChannelPostPanel(p) {
+  const jobB = chState.jobs['baixar:' + p.shortcode], jobA = chState.jobs['analisar:' + p.shortcode];
+  const msg = chState.msg['analisar:' + p.shortcode] || chState.msg['baixar:' + p.shortcode] || '';
+  return `<div class="ch-post">
+    <div class="ch-post-media">${p.refId ? `<video controls preload="metadata" src="/api/library/references/${encodeURIComponent(p.refId)}/video" ${p.thumbUrl ? `poster="${p.thumbUrl}"` : ''}></video>` : p.thumbUrl ? `<img src="${p.thumbUrl}" alt="">` : ''}</div>
+    <div class="ch-post-body">
+      <div class="ch-meta big"><span>${new Date(p.data).toLocaleDateString('pt-BR')}</span><span>▶ ${fmtN(p.views)}</span><span>♥ ${fmtN(p.likes)}</span><span>💬 ${fmtN(p.comentarios)}</span>${p.duracao ? `<span>${Math.round(p.duracao)} s</span>` : ''}</div>
+      ${p.historico?.length > 1 ? `<p class="cs-hint">Views: ${p.historico.map((h) => fmtN(h.views)).join(' → ')}</p>` : ''}
+      <div class="ch-caption">${escHtml(p.legenda || 'Sem legenda.')}</div>
+      <div class="btn-row">
+        ${p.refId ? '' : `<button type="button" class="sm" onclick="chPostAction('baixar','${p.shortcode}')" ${jobB || jobA ? 'disabled' : ''}>Baixar</button>`}
+        <button type="button" class="sm primary" onclick="chPostAction('analisar','${p.shortcode}')" ${jobA ? 'disabled' : ''}>${jobA ? '<span class="spinner"></span> Analisando...' : p.roteiroId ? 'Analisar de novo' : 'Analisar e tirar roteiro'}</button>
+        ${p.roteiroId ? `<button type="button" class="sm" onclick="rtOpen('${p.roteiroId}')">Ver roteiro</button>` : ''}
+        ${p.refId ? `<button type="button" class="sm" onclick="chUseAsExample('${p.refId}')">Criar vídeo com este como exemplo</button><button type="button" class="sm ghost" onclick="useLibraryReferenceInClone('${p.refId}')">Clonar</button><a class="btn-link sm" href="/api/library/references/${encodeURIComponent(p.refId)}/video" download="${p.shortcode}.mp4">Salvar MP4</a>` : ''}
+        <a class="btn-link sm" href="${escHtml(p.url)}" target="_blank" rel="noopener">Ver no Instagram ↗</a>
+      </div>
+      ${msg ? `<p class="cs-hint" data-chmsg="${jobA ? 'analisar:' : 'baixar:'}${p.shortcode}">${escHtml(msg)}</p>` : ''}
+    </div>
+  </div>`;
+}
+
+/* ==================== BIBLIOTECA DE ROTEIROS ==================== */
+let rtState = { data: null, q: '', canal: '', gancho: '', origem: '', favorito: false, sel: '', item: null, editando: false, temaEstrutura: '' };
+async function loadScripts() {
+  const qs = new URLSearchParams({ q: rtState.q, canal: rtState.canal, gancho: rtState.gancho, origem: rtState.origem, favorito: rtState.favorito ? '1' : '' });
+  if (!createState.tipos && !createState.carregando) loadCreateTypes().then(() => appView === 'roteiros' && renderScriptsView());
+  rtState.data = await api('/api/roteiros?' + qs).catch(() => null);
+  if (appView === 'roteiros') renderScriptsView();
+}
+let rtSearchTimer = null;
+function rtSearch(v) { rtState.q = v; clearTimeout(rtSearchTimer); rtSearchTimer = setTimeout(loadScripts, 250); }
+async function rtOpen(id) {
+  rtState.sel = id; rtState.editando = false;
+  const r = await api('/api/roteiros/' + encodeURIComponent(id)).catch(() => null);
+  rtState.item = r?.roteiro || null;
+  if (appView !== 'roteiros') { appView = 'roteiros'; updateNavActive(); await loadScripts(); }
+  renderScriptsView();
+}
+async function rtPatch(patch) {
+  const r = await api('/api/roteiros/' + encodeURIComponent(rtState.sel), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
+  if (r.ok) rtState.item = r.roteiro;
+  await loadScripts();
+}
+async function rtDelete() {
+  if (!confirmInline('rtRm-' + rtState.sel)) return;
+  await api('/api/roteiros/' + encodeURIComponent(rtState.sel), { method: 'DELETE' });
+  rtState.sel = ''; rtState.item = null;
+  await loadScripts();
+}
+function rtSaveEdit() {
+  const blocos = [...document.querySelectorAll('.rt-edit-block')].map((el, i) => ({ ...rtState.item.blocos[i], fala: el.value }));
+  const tags = document.getElementById('rtTags')?.value.split(',') ?? rtState.item.tags;
+  rtState.editando = false;
+  rtPatch({ titulo: document.getElementById('rtTitulo')?.value, notas: document.getElementById('rtNotas')?.value, tags, blocos });
+}
+function rtUseAsBase() {
+  const r = rtState.item;
+  if (!r) return;
+  const texto = (r.blocos || []).map((b) => b.fala).join('\n') || r.transcricao || '';
+  Object.assign(createState, { assuntoModo: 'exemplo', referencia: { titulo: r.titulo, texto, palavras: texto.split(/\s+/).filter(Boolean).length }, estruturaBase: r.estrutura || '', roteiroBaseId: r.id, roteiro: null, check: null, iniciado: false, tipoId: r.tipoSugerido || createState.tipoId });
+  setAppView('home');
+}
+function rtCopyStructure() {
+  const r = rtState.item;
+  if (!r?.estrutura) { showToast('Este roteiro não tem estrutura analisada.'); return; }
+  Object.assign(createState, { assuntoModo: 'tema', referencia: null, estruturaBase: r.estrutura, roteiroBaseId: r.id, tema: rtState.temaEstrutura || createState.tema, roteiro: null, check: null, iniciado: false, tipoId: r.tipoSugerido || createState.tipoId });
+  setAppView('home');
+  setTimeout(() => document.getElementById('crTema')?.focus(), 60);
+}
+
+function renderScriptsView() {
+  const pane = document.getElementById('detailPane');
+  if (!pane) return;
+  const d = rtState.data;
+  const itens = d?.itens || [];
+  const pad = d?.padroes || {};
+  const r = rtState.item;
+  const origemTxt = (x) => x.origem?.tipo === 'meu' ? 'meu roteiro' : x.origem?.canal ? '@' + x.origem.canal : (x.origem?.plataforma || 'referência');
+  const lista = itens.map((x) => `<button type="button" class="rt-item ${x.id === rtState.sel ? 'active' : ''}" onclick="rtOpen('${x.id}')">
+      <b>${x.favorito ? '★ ' : ''}${escHtml(x.titulo)}</b>
+      <small>${escHtml(origemTxt(x))}${x.gancho ? ' · gancho ' + escHtml(ganchoNome(x.gancho)) : ''}${x.duracao ? ' · ' + Math.round(x.duracao) + ' s' : ''}</small>
+      ${x.estrutura ? `<span class="rt-struct">${escHtml(x.estrutura)}</span>` : ''}
+    </button>`).join('');
+
+  const detalhe = r ? `
+    <div class="rt-detail">
+      <div class="rt-head">
+        ${rtState.editando ? `<input id="rtTitulo" value="${escHtml(r.titulo)}">` : `<h3>${escHtml(r.titulo)}</h3>`}
+        <div class="btn-row">
+          <button type="button" class="sm ghost" title="Favorito" onclick="rtPatch({favorito:${!r.favorito}})">${r.favorito ? '★' : '☆'}</button>
+          ${rtState.editando ? `<button type="button" class="sm primary" onclick="rtSaveEdit()">Salvar</button>` : `<button type="button" class="sm ghost" onclick="rtState.editando=true;renderScriptsView()">Editar</button>`}
+          <a class="btn-link sm" href="/api/roteiros/${encodeURIComponent(r.id)}/md" download>Exportar .md</a>
+          <button type="button" class="sm ghost danger" onclick="rtDelete()">Excluir</button>
+        </div>
+      </div>
+      <p class="cs-hint">${r.origem?.tipo === 'meu' ? `Roteiro escrito pelo estúdio${r.origem.slug ? ` para <a href="#" onclick="openProjectInEditor('${escHtml(r.origem.slug)}');return false">${escHtml(r.origem.slug)}</a>` : ''}.` : `De ${r.origem?.canal ? '@' + escHtml(r.origem.canal) : 'uma referência'}${r.origem?.url ? ` · <a href="${escHtml(r.origem.url)}" target="_blank" rel="noopener">post original ↗</a>` : ''}${r.metricas?.views ? ` · ${fmtN(r.metricas.views)} views` : ''}.`}
+        ${r.custoIa?.custoUsd != null ? ` Análise: US$ ${Number(r.custoIa.custoUsd).toFixed(2)} em preço de API${r.custoIa.cobranca === 'assinatura' ? ' (na assinatura)' : ''}.` : ''}</p>
+      <div class="rt-chips">
+        ${r.estrutura ? `<span class="rt-chip"><b>Estrutura</b> ${escHtml(r.estrutura)}</span>` : ''}
+        ${r.gancho?.tipo ? `<span class="rt-chip"><b>Gancho</b> ${escHtml(ganchoNome(r.gancho.tipo))}${r.gancho.texto ? ': “' + escHtml(r.gancho.texto) + '”' : ''}</span>` : ''}
+        ${r.ritmo?.ppm ? `<span class="rt-chip"><b>Ritmo</b> ${r.ritmo.ppm} palavras/min${r.ritmo.cortesPorMin != null ? ` · ${r.ritmo.cortesPorMin} cortes/min` : ''}</span>` : ''}
+        ${r.tipoSugerido ? `<span class="rt-chip"><b>Tipo</b> ${escHtml((createState.tipos?.tipos || []).find((t) => t.id === r.tipoSugerido)?.nome || r.tipoSugerido)}</span>` : ''}
+      </div>
+      <div class="rt-actions">
+        <button type="button" class="primary sm" onclick="rtUseAsBase()">Usar como base no Criar vídeo</button>
+        ${r.estrutura ? `<span class="rt-copy"><input type="text" placeholder="Seu tema para esta estrutura" value="${escHtml(rtState.temaEstrutura)}" oninput="rtState.temaEstrutura=this.value"><button type="button" class="sm" onclick="rtCopyStructure()">Copiar estrutura</button></span>` : ''}
+      </div>
+      <div class="rt-blocks">
+        ${(r.blocos || []).map((b) => `<div class="rt-block"><span class="rt-part">${escHtml(b.parte || '')}${b.inicio != null ? `<small>${Number(b.inicio).toFixed(1)} s</small>` : ''}</span>${rtState.editando ? `<textarea class="rt-edit-block" rows="2">${escHtml(b.fala)}</textarea>` : `<p>${escHtml(b.fala)}</p>`}</div>`).join('')}
+      </div>
+      ${r.porQueFuncionou ? `<div class="rt-sec"><h4>Por que pode ter funcionado <small>hipótese da IA</small></h4><p>${escHtml(r.porQueFuncionou)}</p></div>` : ''}
+      ${r.ideias?.length ? `<div class="rt-sec"><h4>Ideias de ângulo próprio</h4><ul>${r.ideias.map((i) => `<li>${escHtml(i)} <button type="button" class="linklike" onclick="createState.tema=${escHtml(JSON.stringify(i))};rtCopyStructure()">usar</button></li>`).join('')}</ul></div>` : ''}
+      <div class="rt-sec"><h4>Notas</h4>${rtState.editando ? `<textarea id="rtNotas" rows="3">${escHtml(r.notas || '')}</textarea><input id="rtTags" placeholder="tags separadas por vírgula" value="${escHtml((r.tags || []).join(', '))}">` : `<p>${escHtml(r.notas || 'Sem notas.')}</p>${r.tags?.length ? `<p class="cs-hint">${r.tags.map((t) => '#' + escHtml(t)).join(' ')}</p>` : ''}`}</div>
+      ${r.uso?.length ? `<p class="cs-hint">Usado em: ${r.uso.map((u) => escHtml(u.slug)).join(', ')}</p>` : ''}
+    </div>` : `<div class="ch-empty"><h3>Biblioteca de roteiros</h3><p>Aqui ficam os roteiros tirados dos Reels que você analisa na aba Canais e os roteiros que o estúdio escreve para os seus vídeos. Escolha um à esquerda para ver a estrutura, o gancho e o ritmo, ou use como base para um vídeo novo.</p>
+      ${pad.analisados ? `<div class="ch-pattern"><b>Nos ${pad.analisados} roteiros analisados:</b> ${pad.ganchos.map(([k, n]) => `${escHtml(ganchoNome(k))} (${n})`).join(', ')}${pad.estruturas?.[0] ? ` · estrutura mais comum: ${escHtml(pad.estruturas[0][0])}` : ''}${pad.ppmMedio ? ` · ${pad.ppmMedio} palavras/min em média` : ''}</div>` : ''}</div>`;
+
+  pane.innerHTML = `<div class="ch-view">
+    <section class="ch-side">
+      <input type="search" placeholder="Buscar nos roteiros" value="${escHtml(rtState.q)}" oninput="rtSearch(this.value)">
+      <div class="rt-filters">
+        <select onchange="rtState.origem=this.value;loadScripts()"><option value="">Todas as origens</option><option value="referencia" ${rtState.origem === 'referencia' ? 'selected' : ''}>Referências</option><option value="meu" ${rtState.origem === 'meu' ? 'selected' : ''}>Meus roteiros</option></select>
+        <select onchange="rtState.canal=this.value;loadScripts()"><option value="">Todos os canais</option>${(d?.canais || []).map((c) => `<option value="${escHtml(c)}" ${rtState.canal === c ? 'selected' : ''}>@${escHtml(c)}</option>`).join('')}</select>
+        <select onchange="rtState.gancho=this.value;loadScripts()"><option value="">Todo gancho</option>${(d?.ganchos || []).map((g) => `<option value="${g}" ${rtState.gancho === g ? 'selected' : ''}>${ganchoNome(g)}</option>`).join('')}</select>
+        <button type="button" class="sm ${rtState.favorito ? 'primary' : 'ghost'}" onclick="rtState.favorito=!rtState.favorito;loadScripts()">★</button>
+      </div>
+      <div class="ch-list">${lista || '<p class="cs-hint">Nenhum roteiro ainda. Analise um Reel na aba Canais ou crie um vídeo.</p>'}</div>
+    </section>
+    <section class="ch-main">${detalhe}</section>
+  </div>`;
 }
 
 loadDoctor();

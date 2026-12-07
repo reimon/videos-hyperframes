@@ -41,7 +41,8 @@
     "test:radar": "python3 -m unittest discover -s skills/radar-video-social/tests -v",
     "montage:tools": "PYTHONPATH=openmontage openmontage/.venv/bin/python -c 'import sys; sys.path.insert(0, \"openmontage\"); from tools.tool_registry import registry; registry.discover(); print(f\"OpenMontage: {len(registry.list_all())} ferramentas carregadas com sucesso.\")'",
     "montage:preflight": "PYTHONPATH=openmontage openmontage/.venv/bin/python -c 'import sys, json; sys.path.insert(0, \"openmontage\"); from tools.tool_registry import registry; print(json.dumps(registry.capability_catalog(), indent=2))'",
-    "hypit": "./hypit/hypit"
+    "hypit": "./hypit/hypit",
+    "setup:canais": "bash scripts/setup_canais.sh"
   },
   "keywords": [],
   "author": "",

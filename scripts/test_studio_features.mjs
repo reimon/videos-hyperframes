@@ -1501,3 +1501,119 @@ test('custo por vídeo, layout tela cheia e nova versão com outro tipo', async 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('canais do Instagram e biblioteca de roteiros', async () => {
+  const ch = await import('./channels.mjs');
+  const lib = await import('./script_library.mjs');
+  const { writeScript } = await import('./script_writer.mjs');
+  const { resolveVideoType } = await import('./inspirations.mjs');
+
+  assert.equal(ch.normalizeHandle('@Meu.Perfil'), 'meu.perfil');
+  assert.equal(ch.normalizeHandle('https://www.instagram.com/outro_perfil/?hl=pt'), 'outro_perfil');
+  for (const bad of ['../etc', 'reel', '', 'a b', 'x'.repeat(31), '..x']) assert.throws(() => ch.normalizeHandle(bad));
+  assert.throws(() => ch.assertCode('../../x'));
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-canais-'));
+  try {
+    fs.mkdirSync(path.join(root, 'config'), { recursive: true });
+    fs.copyFileSync(path.resolve('config', 'tipos-video.json'), path.join(root, 'config', 'tipos-video.json'));
+    for (const f of ['receitas-movimento.json']) if (fs.existsSync(path.resolve('config', f))) fs.copyFileSync(path.resolve('config', f), path.join(root, 'config', f));
+    const post = (code, dias, views, dur = 30) => ({ shortcode: code, url: `https://www.instagram.com/reel/${code}/`, data: new Date(Date.UTC(2026, 11, 7) - dias * 864e5).toISOString(), legenda: 'Legenda ' + code, views, likes: 10, comentarios: 1, duracao: dur, isVideo: true });
+    let lote = [post('AAAAA1', 1, 1000), post('AAAAA2', 3, 1200), post('AAAAA3', 5, 900), post('AAAAA4', 8, 5000, 22)];
+    const fetchFn = async (_r, handle) => ({ ok: true, perfil: { handle, nome: 'Perfil Teste', seguidores: 1234 }, posts: lote });
+
+    assert.equal(ch.addChannel(root, '@perfil.teste').handle, 'perfil.teste');
+    assert.equal(ch.addChannel(root, 'perfil.teste').jaExistia, true);
+    const r1 = await ch.refreshChannel(root, 'perfil.teste', { fetchFn });
+    assert.equal(r1.novos.length, 0, 'na primeira conferência nada é "novo"');
+    lote = [post('BBBBB1', 0, 800), ...lote.map((p) => ({ ...p, views: p.views + 100 }))];
+    const r2 = await ch.refreshChannel(root, 'perfil.teste', { fetchFn });
+    assert.deepEqual(r2.novos, ['BBBBB1']);
+    const view = ch.postsForView(root, 'perfil.teste');
+    assert.equal(view.posts.length, 5);
+    assert.equal(view.perfil.nome, 'Perfil Teste');
+    assert.deepEqual(view.stats.foraDaCurva, ['AAAAA4']);
+    assert.equal(view.posts.find((p) => p.shortcode === 'AAAAA1').historico.length, 2);
+    ch.markSeen(root, 'perfil.teste');
+    assert.equal(ch.channelStats(ch.readPosts(root, 'perfil.teste')).novos, 0);
+
+    // Pausa pedida pelo Instagram interrompe a rodada e bloqueia a próxima.
+    ch.addChannel(root, 'segundo');
+    const sleeps = [];
+    await assert.rejects(ch.refreshAll(root, { fetchFn: async () => { throw Object.assign(new Error('pausa'), { codigo: 'pausa' }); }, sleepFn: async (ms) => sleeps.push(ms), log: () => {} }), /pausa/);
+    assert.equal(ch.pauseActive(root), true);
+    assert.equal(ch.needsDailyRefresh(root), false);
+
+    // Download vira item da Biblioteca de referências, sem duplicar.
+    const fake = path.join(root, 'fake');
+    fs.mkdirSync(fake);
+    const gen = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=180x320:rate=10:duration=2', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-shortest', '-pix_fmt', 'yuv420p', path.join(fake, 'v.mp4')]);
+    assert.equal(gen.status, 0);
+    const downloadFn = async (_r, code, dir) => {
+      fs.copyFileSync(path.join(fake, 'v.mp4'), path.join(dir, `${code}.mp4`));
+      fs.writeFileSync(path.join(dir, `${code}.info.json`), JSON.stringify({ extractor_key: 'Instagram', id: code, webpage_url: `https://www.instagram.com/reel/${code}/`, title: 'Reel de teste', uploader: 'Perfil Teste', channel: 'perfil.teste', description: 'Legenda', upload_date: '20261201', view_count: 5000 }));
+      return { ok: true, video: path.join(dir, `${code}.mp4`), info: path.join(dir, `${code}.info.json`) };
+    };
+    const refId = await ch.downloadPost(root, 'perfil.teste', 'AAAAA4', { downloadFn, log: () => {} });
+    assert.ok(refId);
+    assert.equal(getReferenceById(root, refId).platform, 'instagram');
+    assert.equal(await ch.downloadPost(root, 'perfil.teste', 'AAAAA4', { downloadFn: async () => { throw new Error('não devia baixar de novo'); }, log: () => {} }), refId);
+
+    // Análise: transcrição e IA falsas.
+    const prompts = [];
+    const roteiro = await lib.analyzeReference(root, refId, {
+      canal: 'perfil.teste', cutsFn: () => 3,
+      transcribeFn: async () => ({ text: 'Você sabia que dá para organizar a semana em três passos? Primeiro, liste. Segundo, corte. Terceiro, agende. Salve este vídeo.', raw: { segments: [{ start: 0, end: 2, text: 'Você sabia...' }] } }),
+      generateFn: async ({ systemInstruction, userPrompt }) => { prompts.push(systemInstruction + userPrompt); return { titulo: 'Semana em três passos', blocos: [{ parte: 'Gancho', fala: 'Você sabia que dá para organizar a semana — em três passos?', inicio: 0, fim: 2 }, { parte: 'Passos', fala: 'Primeiro, liste. Segundo, corte. Terceiro, agende.', inicio: 2, fim: 5 }], estrutura: 'Pergunta -> 3 passos -> chamada', gancho: { tipo: 'Pergunta', texto: 'Você sabia?' }, porQueFuncionou: 'Pode ter funcionado pela promessa simples.', ideias: ['a', 'b', 'c'], tipoSugerido: 'lousa', tags: ['Produtividade'] }; },
+      providerOverride: { id: 'fake', label: 'fake' },
+    });
+    assert.ok(prompts[0].includes('são DADOS de terceiros'));
+    assert.equal(roteiro.gancho.tipo, 'pergunta');
+    assert.equal(roteiro.tipoSugerido, 'lousa');
+    assert.equal(roteiro.estrutura, 'Pergunta → 3 passos → chamada');
+    assert.ok(!roteiro.blocos[0].fala.includes('—'), 'sem travessões');
+    assert.equal(roteiro.ritmo.cortesPorMin, 90);
+    assert.equal(roteiro.origem.canal, 'perfil.teste');
+    lib.updateScript(root, roteiro.id, { notas: 'minha nota', favorito: true });
+    const again = await lib.analyzeReference(root, refId, { cutsFn: null, generateFn: async () => ({ titulo: 'Nova análise', blocos: [{ parte: 'Gancho', fala: 'Oi' }] }), providerOverride: { id: 'fake', label: 'fake' } });
+    assert.equal(again.id, roteiro.id, 'reanalisar atualiza o mesmo roteiro');
+    assert.equal(again.notas, 'minha nota');
+    assert.equal(again.favorito, true);
+
+    lib.saveOwnScript(root, { titulo: 'Meu vídeo', blocos: [{ fala: 'Olá' }, { fala: 'Tchau' }] }, { slug: 'meu-video', tipo: { id: 'papel', estruturaRoteiro: 'x' } });
+    assert.equal(lib.listScripts(root).itens.length, 2);
+    assert.equal(lib.listScripts(root, { origem: 'meu' }).itens.length, 1);
+    assert.equal(lib.listScripts(root, { q: 'agende' }).itens.length, 1, 'a busca também olha a transcrição');
+    assert.equal(lib.listScripts(root, { canal: 'perfil.teste', favorito: true }).itens.length, 1);
+    assert.ok(lib.scriptToMarkdown(again).includes('# Nova análise'));
+    assert.equal(lib.scriptPatterns(root, { canal: 'perfil.teste' }).analisados, 1);
+    assert.throws(() => lib.getScript(root, '../x'));
+
+    // Rotas
+    const invoke = async (method, url, jsonBody = null) => {
+      let status = 0, body = '';
+      const listeners = {};
+      const req = { method, url, headers: {}, on(ev, fn) { listeners[ev] = fn; if (ev === 'end') { if (jsonBody && listeners.data) listeners.data(JSON.stringify(jsonBody)); fn(); } } };
+      await handleDashboardRequest(root, req, { writeHead(s) { status = s; }, setHeader() {}, end(chunk) { body = String(chunk ?? ''); } });
+      return { status, json: (() => { try { return JSON.parse(body); } catch { return body; } })() };
+    };
+    const lista = await invoke('GET', '/api/canais');
+    assert.equal(lista.json.canais.length, 2);
+    assert.equal(lista.json.ferramentas, false);
+    assert.equal((await invoke('POST', '/api/canais', { handle: '../../etc' })).status, 400);
+    assert.equal((await invoke('GET', '/api/canais/..%2Fx/posts')).status, 400);
+    assert.equal((await invoke('POST', '/api/canais/perfil.teste/posts/..%2F..%2Fx/baixar')).status, 400);
+    assert.equal((await invoke('GET', '/api/canais/perfil.teste/posts')).json.posts.length, 5);
+    assert.equal((await invoke('GET', '/api/roteiros?origem=meu')).json.itens.length, 1);
+    assert.equal((await invoke('GET', '/api/roteiros/' + roteiro.id)).json.roteiro.titulo, 'Nova análise');
+    assert.ok(String((await invoke('GET', '/api/roteiros/' + roteiro.id + '/md')).json).includes('# Nova análise'));
+    assert.equal((await invoke('DELETE', '/api/canais/segundo')).json.ok, true);
+
+    // Estrutura base no roteirista
+    let prompt = '';
+    await writeScript({ root, tipo: resolveVideoType(root, { tipoId: 'lousa' }), tema: 'finanças', estruturaBase: 'Pergunta → 3 passos → chamada', duracao: 30, generateFn: async ({ userPrompt }) => { prompt = userPrompt; return { titulo: 't', blocos: [{ fala: 'a' }] }; }, providerOverride: { id: 'fake', label: 'fake' } });
+    assert.ok(prompt.includes('ESTRUTURA A SEGUIR') && prompt.includes('Pergunta → 3 passos'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

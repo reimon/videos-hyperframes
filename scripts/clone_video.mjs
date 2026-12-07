@@ -36,7 +36,17 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REF_ID_RE = /^[a-zA-Z0-9._-]+$/;
 
 const binCache = new Map();
+// Ferramentas instaladas por `npm run setup:canais` ficam no venv do projeto.
+export function venvBin(bin, root = ROOT) {
+  const p = path.join(root, '.venv-canais', 'bin', bin);
+  return fs.existsSync(p) ? p : null;
+}
+export function whisperCommand(root = ROOT) {
+  return venvBin('whisper', root) || 'whisper';
+}
+
 function cmdExists(bin) {
+  if (venvBin(bin)) return true;
   if (binCache.has(bin)) return binCache.get(bin);
   const r = spawnSync(process.platform === 'win32' ? 'where' : 'which', [bin], { encoding: 'utf8', timeout: 3000 });
   const ok = !r.error && r.status === 0 && Boolean((r.stdout || '').trim());
@@ -151,7 +161,7 @@ function extractThumbnailDataUrl(videoPath, outJpg) {
   return null;
 }
 
-function transcribeAudioWithWhisper(audioOrVideoPath, workDir, language = 'auto', model = 'small') {
+export function transcribeAudioWithWhisper(audioOrVideoPath, workDir, language = 'auto', model = 'small') {
   fs.mkdirSync(workDir, { recursive: true });
   const wav = path.join(workDir, 'ref-audio.wav');
   const ff = spawnSync('ffmpeg', [
@@ -175,7 +185,7 @@ function transcribeAudioWithWhisper(audioOrVideoPath, workDir, language = 'auto'
   if (language && language !== 'auto') {
     whArgs.push('--language', language);
   }
-  const wh = spawnSync('whisper', whArgs, { encoding: 'utf8', timeout: 240000 });
+  const wh = spawnSync(whisperCommand(), whArgs, { encoding: 'utf8', timeout: 600000 });
   const jsonFile = path.join(workDir, 'ref-audio.json');
   if (wh.status !== 0 || !fs.existsSync(jsonFile)) {
     throw new Error(wh.stderr?.trim() || 'Whisper não conseguiu transcrever o vídeo.');
@@ -200,7 +210,7 @@ function formatLibraryAnalysisResponse(root, item, { fromLibrary = false, thumbn
   };
 }
 
-export function analyzeReferenceVideo(root, { url = '', filePath = '', fileBuffer = null, fileName = 'referencia.mp4', language = 'auto', skipTranscribe = false, forceRefresh = false }) {
+export function analyzeReferenceVideo(root, { url = '', filePath = '', fileBuffer = null, fileName = 'referencia.mp4', language = 'auto', skipTranscribe = false, forceRefresh = false, infoJsonFile = '' }) {
   const trimmedUrl = String(url || '').trim();
 
   // 1. Deduplicação rápida ANTES de baixar ou copiar
@@ -254,6 +264,14 @@ export function analyzeReferenceVideo(root, { url = '', filePath = '', fileBuffe
       fs.copyFileSync(filePath, stagedVideoPath);
       sourceTitle = path.basename(filePath, ext);
       sourceKind = 'local';
+      // Download feito por outra ferramenta (canais do Instagram): metadados no formato info.json.
+      if (infoJsonFile && fs.existsSync(infoJsonFile)) {
+        infoJsonPath = path.join(stageDir, 'source.info.json');
+        fs.copyFileSync(infoJsonFile, infoJsonPath);
+        infoMeta = extractInfoJsonMetadata(infoJsonPath);
+        sourceTitle = infoMeta.title || sourceTitle;
+        sourceKind = 'url';
+      }
     } else if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
       sourceKind = 'url';
       const dlScript = path.join(root, 'scripts', 'download_reference.py');
@@ -876,6 +894,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           const { applyStylePlan } = await import('./script_writer.mjs');
           const { recordUsage } = await import('./ai_usage.mjs');
           if (Array.isArray(cfg.estilo.usoRoteiro)) recordUsage(dest, 'roteiro', cfg.estilo.usoRoteiro.slice(0, 6));
+          try {
+            const { saveOwnScript, updateScript } = await import('./script_library.mjs');
+            saveOwnScript(ROOT, cfg.estilo.roteiro, { slug: res.slug, tipo: cfg.estilo.tipo });
+            if (cfg.estilo.roteiroBaseId) updateScript(ROOT, cfg.estilo.roteiroBaseId, { usoEm: res.slug });
+          } catch (err) { log(`Aviso: não consegui guardar o roteiro na biblioteca (${err.message}).`); }
           log(`Desenhando cenas no estilo ${cfg.estilo.tipo.nome} (85%)...`);
           const st = await applyStylePlan(dest, { root: ROOT, plano: { ...cfg.estilo, semPessoa: cfg.mode !== 'avatar', layout: cfg.estilo.layout || (cfg.mode === 'avatar' ? 'dividida' : 'tela-cheia') }, providerId: String(cfg.aiProviderId ?? ''), log });
           build(dest);

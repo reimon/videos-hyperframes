@@ -28,6 +28,8 @@ import { loadBeatGrid } from './beat_grid.mjs';
 import { listInspirations, syncInspirations, getInspiration, CATEGORY_LABELS, listVideoTypes, resolveVideoType } from './inspirations.mjs';
 import { writeScript, savePlan, PLAN_FILE, scriptText as roteiroTexto } from './script_writer.mjs';
 import { costSummary, recordUsage, copyLedger } from './ai_usage.mjs';
+import { listChannels, addChannel, updateChannel, removeChannel, postsForView, markSeen, thumbPath as channelThumbPath, assertHandle, assertCode, needsDailyRefresh, toolsReady } from './channels.mjs';
+import { listScripts, getScript, updateScript, deleteScript, scriptToMarkdown, scriptPatterns } from './script_library.mjs';
 import {
   listProjectMediaDetailed,
   listSharedLibrary,
@@ -823,7 +825,7 @@ export async function handleDashboardRequest(root, req, res) {
           sendJson(res, 400, { ok: false, error: 'Tipo de vídeo ou roteiro inválido.' });
           return;
         }
-        estilo = { tipo, roteiro: body.estilo.roteiro, layout: ['tela-cheia', 'dividida'].includes(body.estilo.layout) ? body.estilo.layout : '', usoRoteiro: Array.isArray(body.estilo.usoRoteiro) ? body.estilo.usoRoteiro.slice(0, 6) : [] };
+        estilo = { tipo, roteiro: body.estilo.roteiro, layout: ['tela-cheia', 'dividida'].includes(body.estilo.layout) ? body.estilo.layout : '', usoRoteiro: Array.isArray(body.estilo.usoRoteiro) ? body.estilo.usoRoteiro.slice(0, 6) : [], roteiroBaseId: /^rt-[a-z0-9-]{4,60}$/.test(String(body.estilo.roteiroBaseId ?? '')) ? body.estilo.roteiroBaseId : '' };
       }
       fs.writeFileSync(cfgPath, JSON.stringify({ ...body, mode, estilo }, null, 2));
       const job = createJob({
@@ -983,6 +985,7 @@ export async function handleDashboardRequest(root, req, res) {
           tipo,
           tema: String(body.tema ?? '').slice(0, 1500),
           referencia: String(body.referencia ?? '').slice(0, 6000),
+          estruturaBase: String(body.estruturaBase ?? '').slice(0, 800),
           duracao: Number(body.duracao ?? 30),
           marca: String(body.marca ?? ''),
           ajuste: String(body.ajuste ?? '').slice(0, 800),
@@ -992,6 +995,88 @@ export async function handleDashboardRequest(root, req, res) {
         sendJson(res, out.ok ? 200 : 400, out.ok ? { ...out, tipo, texto: roteiroTexto(out.roteiro) } : out);
       } catch (e) {
         sendJson(res, 400, { ok: false, error: e.message });
+      }
+      return;
+    }
+    // ---------- Canais (Instagram) ----------
+    if (p === '/api/canais' || p.startsWith('/api/canais/')) {
+      const startChannelJob = (label, args) => {
+        const job = createJob({ label, command: process.execPath, args: [path.join(root, 'scripts', 'channels.mjs'), ...args], cwd: root, onFinish: () => { channelJobs.delete(label); } });
+        channelJobs.set(label, job.id);
+        return job;
+      };
+      try {
+        if (req.method === 'GET' && p === '/api/canais') {
+          sendJson(res, 200, { ok: true, ...listChannels(root), ferramentas: toolsReady(root), jobs: Object.fromEntries(channelJobs) });
+          return;
+        }
+        if (req.method === 'POST' && p === '/api/canais') {
+          const body = await readBody(req);
+          sendJson(res, 200, { ok: true, ...addChannel(root, body.handle) });
+          return;
+        }
+        if (req.method === 'POST' && p === '/api/canais/atualizar') {
+          const body = await readBody(req);
+          const h = body.handle ? assertHandle(String(body.handle)) : '';
+          const label = `canais:atualizar${h ? ':' + h : ''}`;
+          if (channelJobs.has(label)) { sendJson(res, 200, { ok: true, jobId: channelJobs.get(label), jaRodando: true }); return; }
+          const job = startChannelJob(label, ['atualizar', ...(h ? [h] : [])]);
+          sendJson(res, 200, { ok: true, jobId: job.id });
+          return;
+        }
+        const cm = /^\/api\/canais\/([^/]+)(?:\/(posts|thumb|visto)(?:\/([^/]+)(?:\/(baixar|analisar))?)?)?$/.exec(p);
+        if (!cm) { sendJson(res, 404, { ok: false, error: 'Rota de canais desconhecida.' }); return; }
+        const handle = assertHandle(decodeURIComponent(cm[1]));
+        const [, , sub, codeRaw, action] = cm;
+        const code = codeRaw ? assertCode(decodeURIComponent(codeRaw)) : '';
+        if (!sub && req.method === 'PATCH') { sendJson(res, 200, { ok: true, canal: updateChannel(root, handle, await readBody(req)) }); return; }
+        if (!sub && req.method === 'DELETE') { sendJson(res, 200, { ok: removeChannel(root, handle) }); return; }
+        if (sub === 'posts' && !code && req.method === 'GET') { sendJson(res, 200, { ok: true, ...postsForView(root, handle), padroes: scriptPatterns(root, { canal: handle }) }); return; }
+        if (sub === 'thumb' && code && req.method === 'GET') {
+          const f = channelThumbPath(root, handle, code);
+          if (!fs.existsSync(f)) { sendJson(res, 404, { error: 'Miniatura não encontrada.' }); return; }
+          serveStaticMediaFile(f, req, res);
+          return;
+        }
+        if (sub === 'visto' && req.method === 'POST') { markSeen(root, handle, code || null); sendJson(res, 200, { ok: true }); return; }
+        if (sub === 'posts' && code && action && req.method === 'POST') {
+          const body = await readBody(req);
+          const label = `canais:${action}:${code}`;
+          if (channelJobs.has(label)) { sendJson(res, 200, { ok: true, jobId: channelJobs.get(label), jaRodando: true }); return; }
+          const job = startChannelJob(label, [action, handle, code, ...(action === 'analisar' ? [String(body.providerId ?? '').replace(/[^a-z0-9-]/gi, '')] : [])]);
+          sendJson(res, 200, { ok: true, jobId: job.id });
+          return;
+        }
+        sendJson(res, 404, { ok: false, error: 'Rota de canais desconhecida.' });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+    // ---------- Biblioteca de roteiros ----------
+    if (p === '/api/roteiros' || p.startsWith('/api/roteiros/')) {
+      try {
+        if (req.method === 'GET' && p === '/api/roteiros') {
+          const q = url.searchParams;
+          sendJson(res, 200, { ok: true, ...listScripts(root, { q: q.get('q') || '', canal: q.get('canal') || '', gancho: q.get('gancho') || '', origem: q.get('origem') || '', favorito: q.get('favorito') === '1' }), padroes: scriptPatterns(root) });
+          return;
+        }
+        const rm = /^\/api\/roteiros\/([^/]+)(\/md)?$/.exec(p);
+        if (!rm) { sendJson(res, 404, { ok: false, error: 'Rota desconhecida.' }); return; }
+        const id = decodeURIComponent(rm[1]);
+        if (rm[2] && req.method === 'GET') {
+          const r = getScript(root, id);
+          if (!r) { sendJson(res, 404, { ok: false, error: 'Roteiro não encontrado.' }); return; }
+          res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': `attachment; filename="${id}.md"` });
+          res.end(scriptToMarkdown(r));
+          return;
+        }
+        if (req.method === 'GET') { const r = getScript(root, id); sendJson(res, r ? 200 : 404, r ? { ok: true, roteiro: r } : { ok: false, error: 'Roteiro não encontrado.' }); return; }
+        if (req.method === 'PATCH') { sendJson(res, 200, { ok: true, roteiro: updateScript(root, id, await readBody(req)) }); return; }
+        if (req.method === 'DELETE') { sendJson(res, 200, { ok: deleteScript(root, id) }); return; }
+        sendJson(res, 405, { ok: false, error: 'Método não suportado.' });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
       }
       return;
     }
@@ -1199,6 +1284,22 @@ export async function handleDashboardRequest(root, req, res) {
   }
 }
 
+const channelJobs = new Map();
+
+/** Conferência diária dos canais: ao abrir o estúdio e a cada hora, se passou de 24 h. */
+export function scheduleDailyChannelRefresh(root, { intervalMs = 60 * 60 * 1000 } = {}) {
+  const tick = () => {
+    try {
+      if (!toolsReady(root) || channelJobs.has('canais:atualizar') || !needsDailyRefresh(root)) return;
+      const job = createJob({ label: 'canais:atualizar', command: process.execPath, args: [path.join(root, 'scripts', 'channels.mjs'), 'atualizar', '--diario'], cwd: root, onFinish: () => channelJobs.delete('canais:atualizar') });
+      channelJobs.set('canais:atualizar', job.id);
+      console.log('Conferência diária dos canais iniciada.');
+    } catch {}
+  };
+  setTimeout(tick, 15000).unref();
+  setInterval(tick, intervalMs).unref();
+}
+
 export function createDashboardServer(root = ROOT) {
   return http.createServer((req, res) => handleDashboardRequest(root, req, res));
 }
@@ -1213,6 +1314,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const portIdx = process.argv.indexOf('--port');
   const port = portIdx !== -1 ? Number(process.argv[portIdx + 1]) : 4590;
   const server = createDashboardServer(ROOT);
+  scheduleDailyChannelRefresh(ROOT);
   server.listen(port, '127.0.0.1', () => {
     console.log(`Dublo Studio ativo em http://127.0.0.1:${port}`);
   });
