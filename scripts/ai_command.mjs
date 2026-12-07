@@ -220,7 +220,7 @@ export function extractJsonFromAiOutput(rawText) {
   throw new Error('Não foi possível extrair JSON válido da resposta da IA.');
 }
 
-async function callUserAiCli({ provider, systemInstruction, userPrompt, projectDir, execFn = runCliCommand }) {
+async function callUserAiCli({ provider, systemInstruction, userPrompt, projectDir, execFn = runCliCommand, timeoutMs = 90000 }) {
   const fullPrompt = `${systemInstruction}\n\nDADOS DO PROJETO E PEDIDO:\n${userPrompt}`;
   let args;
   if (provider.id === 'agy') {
@@ -234,7 +234,7 @@ async function callUserAiCli({ provider, systemInstruction, userPrompt, projectD
   }
   const { stdout } = await execFn(provider.bin, args, {
     cwd: projectDir,
-    timeout: 90000,
+    timeout: timeoutMs,
     maxBuffer: 4 * 1024 * 1024,
   });
   return extractJsonFromAiOutput(stdout);
@@ -248,6 +248,7 @@ export async function runAiJsonPrompt({
   generateFn = null,
   execFn = runCliCommand,
   providerOverride = undefined,
+  timeoutMs = 90000,
 }) {
   const apiKey = resolveGeminiApiKey();
   const provider = providerOverride !== undefined
@@ -274,6 +275,7 @@ export async function runAiJsonPrompt({
     userPrompt,
     projectDir: cwd,
     execFn,
+    timeoutMs,
   });
   return { ok: true, mode: provider.id, providerLabel: provider.label, data };
 }

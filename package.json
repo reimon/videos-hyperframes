@@ -21,6 +21,7 @@
     "check": "node scripts/studio.mjs check",
     "qa:rhythm": "node scripts/studio.mjs qa-rhythm",
     "custo": "node scripts/studio.mjs custo",
+    "inspiracoes": "node scripts/studio.mjs inspiracoes",
     "render": "node scripts/studio.mjs render",
     "export:zip": "node scripts/studio.mjs export-zip",
     "stop": "node scripts/studio.mjs stop",

@@ -34,7 +34,7 @@ const SCENE_COLORS = {
   swap: '#d9913b', paths: '#a884d8', cta: '#df6c7d', chart: '#6395d8',
   tree: '#4cc38a', stat: '#dfb84b', media: '#8b92a1', 'person-kinetic': '#db8956',
   'broll-full': '#7b87d6', 'pip-demo': '#4cb5aa', 'floating-overlay': '#c97bc9',
-  'stage-3d': '#58a6d8', 'stage-3d-full': '#3f8fc4', 'cutout-layer': '#d6749e', 'virtual-studio-3d': '#a884d8'
+  'stage-3d': '#58a6d8', 'stage-3d-full': '#3f8fc4', 'cutout-layer': '#d6749e', 'virtual-studio-3d': '#a884d8', codigo: '#f59e0b'
 };
 
 let appView = 'home'; // 'home' | 'clone' | 'editor'
@@ -142,6 +142,9 @@ function updateNavActive() {
 }
 
 async function setAppView(view) {
+  // O plano de estilo só segue para o Clonar quando vem do Criar vídeo (caminho "minha voz").
+  if (view === 'clone' && !createState.levarEstilo) cloneState.estilo = null;
+  createState.levarEstilo = false;
   appView = view;
   updateNavActive();
   if (view === 'editor' && !currentDetail && projects.length) {
@@ -557,118 +560,297 @@ function renderLibraryView() {
     </div>`;
 }
 
+/* ==================== CRIAR VÍDEO (tipo + assunto → roteiro → "posso criar?") ==================== */
+let createState = {
+  tipos: null, carregando: false, tipoId: '', inspiracaoSlug: '', inspiracaoAutor: '', verTodos: false,
+  assuntoModo: 'tema', tema: '', refUrl: '', referencia: null, analisando: false,
+  duracao: 30, marca: '', voz: 'storyboard', titulo: '',
+  roteiro: null, check: null, provider: '', escrevendo: false, ajuste: '', mostrarAjuste: false, erro: '',
+  iniciado: false, gravando: false, gravacaoSlug: '',
+};
+
+async function loadCreateTypes() {
+  if (createState.carregando) return;
+  createState.carregando = true;
+  try { createState.tipos = await api('/api/tipos-video'); } catch { createState.tipos = { tipos: [], catalogo: false }; }
+  createState.carregando = false;
+  if (appView === 'home') renderHomeView();
+}
+function createTipoAtual() {
+  if (createState.tipoId) return (createState.tipos?.tipos || []).find((t) => t.id === createState.tipoId) || null;
+  if (createState.inspiracaoSlug) return { id: '', nome: 'Estilo de @' + createState.inspiracaoAutor, resumo: 'Inspiração escolhida no catálogo completo.', exemplos: [], combinaCom: [] };
+  return null;
+}
+function createPickType(id) {
+  createState.tipoId = id; createState.inspiracaoSlug = ''; createState.inspiracaoAutor = '';
+  createState.roteiro = null; createState.check = null; createState.erro = '';
+  renderHomeView();
+  setTimeout(() => document.getElementById('crTema')?.focus(), 30);
+}
+function createPickInspiration(slug, autor) {
+  createState.tipoId = ''; createState.inspiracaoSlug = slug; createState.inspiracaoAutor = autor || slug;
+  createState.verTodos = false; createState.roteiro = null; createState.check = null;
+  renderHomeView();
+  setTimeout(() => document.getElementById('crTema')?.focus(), 30);
+}
+function createToggleAll(v) {
+  createState.verTodos = v;
+  if (v && !inspState.data && !inspState.loading) inspLoad(true);
+  renderHomeView();
+}
+function createResetType() { createState.tipoId = ''; createState.inspiracaoSlug = ''; createState.roteiro = null; createState.check = null; renderHomeView(); }
+function createSet(field, value, rerender = false) { createState[field] = value; if (rerender) renderHomeView(); }
+
+async function createAnalyzeUrl() {
+  const url = createState.refUrl.trim();
+  if (!url) { showToast('Cole o link do vídeo de exemplo.'); return; }
+  createState.analisando = true; createState.erro = ''; renderHomeView();
+  const res = await api('/api/clone/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url, language: 'auto' }) }).catch((e) => ({ ok: false, error: String(e.message || e) }));
+  createApplyAnalysis(res);
+}
+async function createAnalyzeFile(input) {
+  const f = input.files?.[0];
+  if (!f) return;
+  createState.analisando = true; createState.erro = ''; renderHomeView();
+  const r = await fetch('/api/clone/analyze-upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(f.name), 'X-Language': 'auto' }, body: f }).catch((e) => null);
+  createApplyAnalysis(r ? await r.json().catch(() => ({ ok: false })) : { ok: false, error: 'Falha ao enviar o arquivo.' });
+}
+function createApplyAnalysis(res) {
+  createState.analisando = false;
+  const text = String(res?.transcript || res?.postCaption || '').trim();
+  if (res?.ok === false || !res) { createState.erro = res?.error || 'Não foi possível analisar o vídeo.'; }
+  else if (!text) { createState.erro = 'O vídeo foi lido, mas não deu para extrair a fala (a transcrição automática não está instalada aqui). Escreva o assunto no campo de tema.'; createState.referencia = { titulo: res.title || 'Vídeo de exemplo', texto: '' }; }
+  else createState.referencia = { titulo: res.title || 'Vídeo de exemplo', texto: text, palavras: text.split(/\s+/).length };
+  renderHomeView();
+}
+
+async function createWriteScript(ajuste = '') {
+  if (!createTipoAtual()) { showToast('Escolha um tipo de vídeo primeiro.'); return; }
+  if (!ajuste && !createState.tema.trim() && !createState.referencia?.texto) { showToast('Diga sobre o que é o vídeo ou envie um vídeo de exemplo.'); document.getElementById('crTema')?.focus(); return; }
+  createState.escrevendo = true; createState.erro = ''; renderHomeView();
+  const res = await api('/api/roteiro', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      tipoId: createState.tipoId, inspiracaoSlug: createState.inspiracaoSlug,
+      tema: createState.tema, referencia: createState.referencia?.texto || '',
+      duracao: createState.duracao, marca: createState.marca,
+      ajuste, roteiroAtual: ajuste ? createState.roteiro : null, providerId: selectedAiProvider,
+    }),
+  }).catch((e) => ({ ok: false, error: String(e.message || e) }));
+  createState.escrevendo = false;
+  if (!res.ok) { createState.erro = res.error || 'A IA não conseguiu escrever o roteiro.'; renderHomeView(); return; }
+  createState.roteiro = res.roteiro; createState.check = res.check; createState.provider = res.provider || '';
+  createState.titulo = res.roteiro.titulo; createState.ajuste = ''; createState.mostrarAjuste = false;
+  renderHomeView();
+  setTimeout(() => document.getElementById('crRoteiro')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 40);
+}
+function createEditBlock(i, field, value) {
+  if (!createState.roteiro?.blocos?.[i]) return;
+  createState.roteiro.blocos[i][field] = value;
+  const n = createState.roteiro.blocos.map((b) => b.fala).join(' ').trim().split(/\s+/).filter(Boolean).length;
+  const el = document.getElementById('crCount');
+  if (el) el.textContent = `${n} palavras · cerca de ${Math.round(n * 60 / 145)} s`;
+}
+function createRemoveBlock(i) { createState.roteiro.blocos.splice(i, 1); renderHomeView(); }
+
+function createVoiceOptions() {
+  const caps = capabilities || {};
+  return [
+    { id: 'storyboard', nome: 'Rascunho sem voz', desc: 'Monta cenas e legendas com tempos estimados. Você grava ou troca a voz depois.', ok: true },
+    { id: 'gravo', nome: 'Eu gravo', desc: 'Tela dividida com você embaixo. O roteiro sai pronto para gravar e o estilo é aplicado quando a gravação chegar.', ok: true },
+    { id: 'minha-voz', nome: 'Minha voz, sem aparecer', desc: 'Grave pelo microfone ou envie um áudio na próxima tela.', ok: true },
+    { id: 'voice-gemini', nome: 'Voz IA (Gemini)', desc: caps.geminiTtsConfigured ? 'Narração natural gerada a partir do roteiro.' : 'Configure com npm run tts:configure.', ok: Boolean(caps.geminiTtsConfigured) },
+    { id: 'avatar', nome: 'Meu avatar (HeyGen)', desc: caps.heygenConfigured ? 'Seu avatar fala o roteiro.' : 'Precisa da chave do HeyGen.', ok: Boolean(caps.heygenConfigured) },
+  ];
+}
+
+function createConfirm() {
+  const r = createState.roteiro;
+  if (!r?.blocos?.length) return;
+  const texto = r.blocos.map((b) => b.fala.trim()).filter(Boolean).join('\n');
+  const estilo = { tipoId: createState.tipoId, inspiracaoSlug: createState.inspiracaoSlug, roteiro: { ...r, titulo: createState.titulo || r.titulo } };
+  const titulo = createState.titulo || r.titulo || 'novo-video';
+  if (createState.voz === 'gravo') { createState.iniciado = true; renderHomeView(); return; }
+  // Os demais caminhos usam o motor do Clonar Vídeo, com o plano de estilo junto.
+  cloneState.scriptText = texto;
+  cloneState.projectTitle = titulo;
+  cloneState.brand = createState.marca || cloneState.brand;
+  cloneState.analysis = null; cloneState.skipRef = true;
+  cloneState.estilo = estilo;
+  cloneState.aiProviderId = selectedAiProvider;
+  if (createState.voz === 'storyboard') cloneState.mode = 'storyboard';
+  else if (createState.voz === 'avatar') { cloneState.mode = 'avatar'; cloneState.visualStyle = 'split'; }
+  else { cloneState.mode = 'voice'; cloneState.voiceEngine = createState.voz === 'voice-gemini' ? 'voice-gemini' : 'voice-upload'; }
+  if (createState.voz === 'minha-voz') {
+    showToast('Grave ou envie sua voz e clique em gerar. O estilo escolhido vai junto.');
+    createState.levarEstilo = true;
+    setAppView('clone');
+    return;
+  }
+  createState.iniciado = true;
+  submitCloneVideo();
+}
+
+async function createUploadRecording(input) {
+  const f = input.files?.[0];
+  if (!f) return;
+  const slug = slugifyLocal(createState.titulo || createState.roteiro?.titulo || 'minha-gravacao');
+  createState.gravando = true; renderHomeView();
+  const r = await fetch('/api/new-upload', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Slug': encodeURIComponent(slug), 'X-Brand': encodeURIComponent(createState.marca || ''), 'X-Filename': encodeURIComponent(f.name) }, body: f }).catch(() => null);
+  const res = r ? await r.json().catch(() => ({ ok: false })) : { ok: false, error: 'Falha no envio.' };
+  if (res.ok) {
+    await api('/api/project/' + encodeURIComponent(slug) + '/plano-estilo', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tipoId: createState.tipoId, inspiracaoSlug: createState.inspiracaoSlug, roteiro: { ...createState.roteiro, titulo: createState.titulo || createState.roteiro.titulo } }) });
+  }
+  createState.gravando = false;
+  if (!res.ok) { createState.erro = res.error || 'Não foi possível importar a gravação.'; renderHomeView(); return; }
+  showToast('Gravação importada. Transcreva e aplique o estilo no Editor.');
+  currentSlug = slug; appView = 'editor';
+  await refreshAll();
+}
+function createStartOver() {
+  Object.assign(createState, { roteiro: null, check: null, iniciado: false, erro: '', tema: '', referencia: null, refUrl: '', titulo: '' });
+  cloneState.estilo = null;
+  renderHomeView();
+}
+
+function crTypeCard(t) {
+  const sel = createState.tipoId === t.id;
+  const imgs = (t.exemplos || []).slice(0, 3).map((e) => `<div class="cr-thumb">${e.preview || e.poster ? inspImg(e, true) : '<div class="insp-noimg">baixe o catálogo</div>'}</div>`).join('');
+  const autores = (t.exemplos || []).map((e) => e.autor).filter(Boolean).slice(0, 3).map((a) => '@' + escHtml(a)).join(', ');
+  return `<button type="button" class="cr-type ${sel ? 'active' : ''}" onclick="createPickType('${escHtml(t.id)}')" aria-pressed="${sel}">
+    <div class="cr-thumbs">${imgs}</div>
+    <div class="cr-type-body">
+      <div class="cr-type-name">${escHtml(t.nome)} ${sel ? '<span class="pill ok">escolhido</span>' : ''}</div>
+      <div class="cr-type-desc">${escHtml(t.resumo)}</div>
+      <div class="cr-type-meta">${t.combinaCom.includes('gravacao') ? '<span class="micro-tag">com sua gravação</span>' : ''}${t.combinaCom.includes('sem-rosto') ? '<span class="micro-tag">sem aparecer</span>' : ''}${autores ? `<span class="cr-credit">inspirado em ${autores}</span>` : ''}</div>
+    </div>
+  </button>`;
+}
+
+function crStepper() {
+  const tipo = Boolean(createTipoAtual());
+  const assunto = Boolean(createState.tema.trim() || createState.referencia?.texto);
+  const steps = [['Tipo', tipo], ['Assunto', assunto && tipo], ['Roteiro', Boolean(createState.roteiro)], ['Criar', createState.iniciado]];
+  const cur = !tipo ? 0 : !createState.roteiro ? 1 : !createState.iniciado ? 2 : 3;
+  return `<ol class="cr-steps">${steps.map(([n, done], i) => `<li class="${i === cur ? 'cur' : ''} ${done && i !== cur ? 'done' : ''}"><span>${done && i !== cur ? '✓' : i + 1}</span>${n}</li>`).join('')}</ol>`;
+}
+
+function crAssistantHtml() {
+  const tipo = createTipoAtual();
+  const brandOpts = brands.map((b) => `<option value="${escHtml(b.id)}" ${createState.marca === b.id ? 'selected' : ''}>${escHtml(b.name)}</option>`).join('');
+  const aiList = (capabilities?.aiProviders || []);
+  const msg = (html, who = 'ia') => `<div class="cr-msg ${who}">${html}</div>`;
+  let out = msg(tipo ? `Tipo de vídeo: <b>${escHtml(tipo.nome)}</b> <button type="button" class="ghost sm" onclick="createResetType()">trocar</button>` : 'Oi! <b>Que tipo de vídeo você quer?</b> Escolha um estilo ao lado. Cada um foi montado a partir de vídeos reais feitos com IA.');
+  if (!tipo) return out;
+
+  if (createState.iniciado && createState.voz === 'gravo') {
+    const r = createState.roteiro;
+    return out + msg(`<b>Roteiro pronto para gravar.</b> Grave em pé, de frente para a câmera, com o celular na vertical. Depois envie o arquivo aqui: o estúdio enquadra, e no Editor você transcreve e aplica o estilo <b>${escHtml(tipo.nome)}</b>.`) +
+      `<div class="cr-prompter">${r.blocos.map((b) => `<p>${escHtml(b.fala)}</p>`).join('')}</div>
+      <label class="primary cr-file ${createState.gravando ? 'disabled' : ''}">${createState.gravando ? '<span class="spinner"></span> Importando...' : 'Enviar minha gravação'}<input type="file" accept="video/*" hidden onchange="createUploadRecording(this)" ${createState.gravando ? 'disabled' : ''}></label>
+      <button type="button" class="ghost sm" onclick="createState.iniciado=false;renderHomeView()">Voltar ao roteiro</button>
+      ${createState.erro ? `<p class="cs-error">${escHtml(createState.erro)}</p>` : ''}`;
+  }
+  if (createState.iniciado) {
+    return out + msg(`Criando <b>${escHtml(createState.titulo || 'o vídeo')}</b> no estilo ${escHtml(tipo.nome)}. A IA desenha as cenas sob medida no final; pode levar alguns minutos.`) +
+      `<div class="cr-progress">${renderCloneProgressStage()}</div>
+      ${cloneState.createdSlug ? `<div class="btn-row"><button type="button" class="ghost" onclick="createStartOver()">Criar outro vídeo</button></div>` : ''}
+      ${cloneState.genError ? `<div class="btn-row"><button type="button" onclick="createState.iniciado=false;renderHomeView()">Voltar ao roteiro</button></div>` : ''}`;
+  }
+
+  out += msg('<b>Sobre o que vai ser o vídeo?</b> Conte o assunto ou mande um vídeo de exemplo para eu usar como base.');
+  out += `<div class="cr-form">
+    <div class="tabs cs-tabs" role="tablist">
+      <button type="button" role="tab" class="tab ${createState.assuntoModo === 'tema' ? 'active' : ''}" onclick="createSet('assuntoModo','tema',true)">Falar de um tema</button>
+      <button type="button" role="tab" class="tab ${createState.assuntoModo === 'exemplo' ? 'active' : ''}" onclick="createSet('assuntoModo','exemplo',true)">Usar um vídeo de exemplo</button>
+    </div>
+    ${createState.assuntoModo === 'tema'
+      ? `<textarea id="crTema" rows="3" placeholder="Ex.: como organizar a semana em 3 passos" oninput="createSet('tema',this.value)">${escHtml(createState.tema)}</textarea>`
+      : `<div class="insp-bar"><input type="url" placeholder="Link do Reels, TikTok ou Shorts" value="${escHtml(createState.refUrl)}" oninput="createSet('refUrl',this.value)"><button type="button" class="sm" onclick="createAnalyzeUrl()" ${createState.analisando ? 'disabled' : ''}>Ler</button></div>
+         <label class="ghost sm cr-file">ou enviar um arquivo de vídeo<input type="file" accept="video/*" hidden onchange="createAnalyzeFile(this)"></label>
+         ${createState.analisando ? '<p class="cs-hint"><span class="spinner"></span> Lendo o vídeo e extraindo a fala...</p>' : ''}
+         ${createState.referencia ? `<p class="cs-hint">✓ ${escHtml(createState.referencia.titulo)}${createState.referencia.palavras ? ` · ${createState.referencia.palavras} palavras. A IA usa as ideias e reescreve com outras palavras.` : ''}</p>` : ''}
+         <textarea id="crTema" rows="2" placeholder="Opcional: o que mudar ou focar" oninput="createSet('tema',this.value)">${escHtml(createState.tema)}</textarea>`}
+    <div class="cr-row">
+      <span class="cs-label">Duração</span>
+      ${[15, 30, 45, 60].map((d) => `<button type="button" class="cmd-chip ${createState.duracao === d ? 'active' : ''}" onclick="createSet('duracao',${d},true)">${d} s</button>`).join('')}
+    </div>
+    <div class="cr-row">
+      <label class="cs-label" for="crMarca">Marca</label>
+      <select id="crMarca" onchange="createSet('marca',this.value)">${brandOpts}</select>
+      ${aiList.length > 1 ? `<select aria-label="IA que escreve" onchange="setAiProvider(this.value)">${aiList.map((p) => `<option value="${escHtml(p.id)}" ${selectedAiProvider === p.id ? 'selected' : ''}>${escHtml(p.label)}</option>`).join('')}</select>` : ''}
+    </div>
+    <fieldset class="cr-voices"><legend class="cs-label">Como vai ter voz?</legend>
+      ${createVoiceOptions().map((v) => `<label class="cr-voice ${createState.voz === v.id ? 'active' : ''} ${v.ok ? '' : 'off'}"><input type="radio" name="crVoz" value="${v.id}" ${createState.voz === v.id ? 'checked' : ''} ${v.ok ? '' : 'disabled'} onchange="createSet('voz','${v.id}',true)"><span><b>${escHtml(v.nome)}</b><small>${escHtml(v.desc)}</small></span></label>`).join('')}
+    </fieldset>
+    <button type="button" class="primary" onclick="createWriteScript()" ${createState.escrevendo ? 'disabled' : ''}>${createState.escrevendo ? '<span class="spinner"></span> Escrevendo o roteiro...' : (createState.roteiro ? 'Escrever de novo' : 'Escrever roteiro')}</button>
+    ${!aiList.length ? '<p class="cs-error">Nenhuma IA conectada. Entre no Claude Code, Codex ou Gemini CLI para escrever o roteiro.</p>' : ''}
+    ${createState.erro ? `<p class="cs-error">${escHtml(createState.erro)}</p>` : ''}
+  </div>`;
+
+  const r = createState.roteiro;
+  if (r) {
+    const n = r.blocos.map((b) => b.fala).join(' ').trim().split(/\s+/).filter(Boolean).length;
+    out += `<div class="cr-script" id="crRoteiro">
+      <div class="cr-script-head"><input class="cr-title" value="${escHtml(createState.titulo)}" aria-label="Título do vídeo" oninput="createSet('titulo',this.value)"><span class="cs-hint" id="crCount">${n} palavras · cerca de ${Math.round(n * 60 / 145)} s</span></div>
+      ${createState.check && !createState.check.ok ? `<p class="insp-warn">${escHtml(createState.check.erros.join(' '))}</p>` : ''}
+      ${r.blocos.map((b, i) => `<div class="cr-block">
+        <div class="cr-block-n">${i === 0 ? 'Gancho' : i + 1}</div>
+        <div class="cr-block-body">
+          <textarea rows="2" aria-label="Fala do bloco ${i + 1}" oninput="createEditBlock(${i},'fala',this.value)">${escHtml(b.fala)}</textarea>
+          <textarea class="cr-visual" rows="2" aria-label="O que aparece na tela no bloco ${i + 1}" oninput="createEditBlock(${i},'visual',this.value)" placeholder="O que aparece na tela">${escHtml(b.visual)}</textarea>
+        </div>
+        ${r.blocos.length > 2 ? `<button type="button" class="ghost sm" aria-label="Remover bloco ${i + 1}" onclick="createRemoveBlock(${i})">✕</button>` : ''}
+      </div>`).join('')}
+      ${r.revisar?.length ? `<div class="insp-warn"><b>Confira antes:</b> ${r.revisar.map(escHtml).join(' · ')}</div>` : ''}
+      <p class="cs-hint">Escrito por ${escHtml(createState.provider || 'IA')}. A IA não inventa números nem histórias suas: revise os dados antes de publicar.</p>
+    </div>`;
+    out += msg(`<b>Posso criar o vídeo com este roteiro?</b> ${createState.voz === 'gravo' ? 'Vou preparar o roteiro para você gravar.' : createState.voz === 'storyboard' ? 'Vou montar as cenas no estilo escolhido com tempos estimados.' : 'Vou gerar a voz e montar as cenas no estilo escolhido.'}`);
+    out += `<div class="cr-confirm">
+      <button type="button" class="primary" onclick="createConfirm()">Sim, criar o vídeo</button>
+      <button type="button" onclick="createSet('mostrarAjuste',${!createState.mostrarAjuste},true)">Ajustar</button>
+      <button type="button" class="ghost" onclick="createWriteScript()" ${createState.escrevendo ? 'disabled' : ''}>Escrever de novo</button>
+    </div>
+    ${createState.mostrarAjuste ? `<div class="insp-bar"><input id="crAjuste" placeholder="Ex.: mais curto, tom mais leve, começar com uma pergunta" value="${escHtml(createState.ajuste)}" oninput="createSet('ajuste',this.value)" onkeydown="if(event.key==='Enter')createWriteScript(createState.ajuste)"><button type="button" class="sm" onclick="createWriteScript(createState.ajuste)" ${createState.escrevendo ? 'disabled' : ''}>Aplicar</button></div>` : ''}`;
+  }
+  return out;
+}
+
 function renderHomeView() {
   const pane = document.getElementById('detailPane');
-  const caps = capabilities || {};
-  const recent = projects.slice(0, 8);
-  const recentCards = recent.length
-    ? recent.map((p) => `
-      <div class="recent-card" onclick="openProjectInEditor('${escHtml(p.slug)}')">
-        <div class="recent-head">
-          <span class="recent-name" title="${escHtml(p.slug)}">${escHtml(p.slug)}</span>
-          <span class="proj-dot ${p.qaPass === true ? 'ok' : p.qaPass === false ? 'warn' : ''}"></span>
-        </div>
-        <div class="recent-meta">
-          <span>${Number(p.duration || 0).toFixed(1)}s</span>
-          <span>·</span>
-          <span>${p.sceneCount} cenas</span>
-          <span>·</span>
-          <span>${escHtml(p.brand)}</span>
-        </div>
-        <div class="btn-row" style="justify-content:space-between;margin-top:2px">
-          <span class="micro-tag ${p.exportsCount ? 'mp4' : ''}">${p.exportsCount ? 'MP4 pronto' : 'Em edição'}</span>
-          <span style="font-size:12px;color:var(--fg-2);display:inline-flex;align-items:center;gap:4px">Abrir ${ICONS.arrowRight}</span>
-        </div>
-      </div>`).join('')
-    : '<div class="empty">Nenhum projeto criado ainda. Comece clonando um vídeo ou enviando uma gravação.</div>';
-
+  if (!createState.tipos && !createState.carregando) loadCreateTypes();
+  if (!createState.marca && brands.length) createState.marca = brands[0].id;
+  const data = createState.tipos;
+  const left = createState.verTodos
+    ? `<div class="section-bar"><h3>Todos os vídeos do catálogo</h3><button type="button" class="ghost sm" onclick="createToggleAll(false)">Voltar aos tipos</button></div>${renderInspirations()}`
+    : `<div class="cr-types">${(data?.tipos || []).map(crTypeCard).join('') || '<div class="empty">Carregando tipos...</div>'}</div>
+       <div class="cr-more">
+         ${data?.catalogo ? `<button type="button" class="ghost" onclick="createToggleAll(true)">Ver todos os ${data.totalCatalogo} vídeos e escolher outro estilo</button>` : `<button type="button" class="ghost" onclick="inspSync().then(()=>{createState.tipos=null;loadCreateTypes();})">Baixar o catálogo para ver as prévias (cerca de 800 KB)</button>`}
+         <span class="cs-hint">Prévias: awesome-opus5-5-videos (MIT). Os vídeos pertencem aos autores; a IA usa só o estilo.</span>
+       </div>`;
+  const recent = projects.slice(0, 6).map((p) => `<button type="button" class="cr-recent" onclick="openProjectInEditor('${escHtml(p.slug)}')"><b>${escHtml(p.slug)}</b><span>${Number(p.duration || 0).toFixed(0)} s · ${p.sceneCount} cenas${p.exportsCount ? ' · MP4' : ''}</span></button>`).join('');
   pane.innerHTML = `
     <div class="page-scroll">
-      <div class="page-inner">
+      <div class="page-inner cr-page">
         <div class="hub-head">
           <div>
-            <h2>O que você quer criar hoje</h2>
-            <p>Escolha um caminho direto. Você pode clonar um vídeo de referência com seu avatar ou só com sua voz, editar uma gravação sua ou começar por um roteiro.</p>
+            <h2>Criar vídeo</h2>
+            <p>Escolha o tipo de vídeo, diga o assunto e a IA escreve o roteiro. Você revisa e ela monta o vídeo.</p>
           </div>
-          <div class="btn-row">
-            <button type="button" onclick="refreshAll()">${ICONS.refresh} Atualizar</button>
-          </div>
+          ${crStepper()}
         </div>
-
-        <div class="hero-clone-card">
-          <div class="hero-clone-copy">
-            <span class="hero-eyebrow">${ICONS.clone} Fluxo guiado</span>
-            <h3>Clonar vídeo com seu avatar ou só com sua voz</h3>
-            <p>Envie um vídeo de referência ou cole um link do Reels, TikTok ou Shorts. O estúdio extrai a fala, monta o roteiro editável e deixa você refazer com seu avatar ou narrado sem aparecer na câmera.</p>
-            <div class="cap-row">
-              <span class="cap-item"><span class="status-dot ${caps.heygenConfigured ? 'ok' : 'warn'}"></span> ${caps.heygenConfigured ? 'Avatar HeyGen pronto' : 'HeyGen não configurado'}</span>
-              <span class="cap-item"><span class="status-dot ${caps.heygenVoiceId || caps.geminiTtsConfigured ? 'ok' : 'warn'}"></span> ${caps.heygenVoiceId ? 'Sua voz configurada' : caps.geminiTtsConfigured ? 'Voz IA Gemini pronta' : 'Voz por microfone/upload'}</span>
-              <span class="cap-item"><span class="status-dot ${caps.whisperAvailable ? 'ok' : 'warn'}"></span> ${caps.whisperAvailable ? 'Transcrição local ativa' : 'Transcrição manual'}</span>
-            </div>
-            <div class="btn-row" style="margin-top:4px">
-              <button type="button" class="accent-btn" onclick="setAppView('clone')">${ICONS.clone} Começar a clonar vídeo</button>
-              <button type="button" class="ghost" onclick="setAppView('voicebrand')">${ICONS.mic} Cadastrar empresa por voz</button>
-              <button type="button" class="ghost" onclick="startCloneFromText()">Já tenho o roteiro</button>
-            </div>
-          </div>
-
-          <div class="clone-flow-visual" aria-label="Resumo em 3 passos">
-            <div class="cfv-step">
-              <span class="cfv-num">1</span>
-              <div>
-                <div class="cfv-title">Coloque o vídeo de referência</div>
-                <div class="cfv-sub">Arraste .mp4/.mov ou cole um link para extrair fala e duração</div>
-              </div>
-            </div>
-            <div class="cfv-step hi">
-              <span class="cfv-num">2</span>
-              <div>
-                <div class="cfv-title">Escolha avatar, só voz ou roteiro</div>
-                <div class="cfv-sub">Seu avatar falando, narração sem rosto ou storyboard instantâneo</div>
-              </div>
-            </div>
-            <div class="cfv-step">
-              <span class="cfv-num">3</span>
-              <div>
-                <div class="cfv-title">Receba o projeto montado</div>
-                <div class="cfv-sub">Cenas animadas, legendas sincronizadas e marca aplicada no Editor</div>
-              </div>
-            </div>
-          </div>
+        <div class="cr-layout">
+          <section class="cr-left" aria-label="Tipos de vídeo">${left}</section>
+          <aside class="cr-assistant" aria-label="Assistente de criação" aria-live="polite">${crAssistantHtml()}</aside>
         </div>
-
-        <div class="secondary-cards">
-          <div class="action-card">
-            <div class="action-card-top">
-              <span class="action-card-icon">${ICONS.video}</span>
-              <h4>Editar minha gravação</h4>
-              <p>Suba um vídeo gravado por você. O estúdio detecta seu rosto, enquadra na tela dividida, transcreve a fala e sugere cenas automaticamente.</p>
-            </div>
-            <div>
-              <button type="button" class="primary" onclick="openNewModal('recording')">Enviar gravação</button>
-            </div>
-          </div>
-
-          <div class="action-card">
-            <div class="action-card-top">
-              <span class="action-card-icon">${ICONS.script}</span>
-              <h4>Criar do roteiro ou pauta do Radar</h4>
-              <p>Escreva seu texto ou escolha uma pauta salva do Radar editorial para gerar storyboard, narração natural ou vídeo com avatar.</p>
-            </div>
-            <div class="btn-row">
-              <button type="button" onclick="openNewModal('script')">Colar roteiro</button>
-              <button type="button" class="ghost" onclick="openNewModal('radar')">Ver pautas do Radar</button>
-            </div>
-          </div>
+        <div class="cr-other">
+          <span class="cs-label">Outros caminhos</span>
+          <button type="button" class="ghost sm" onclick="openNewModal('recording')">Editar uma gravação</button>
+          <button type="button" class="ghost sm" onclick="setAppView('clone')">Clonar um vídeo</button>
+          <button type="button" class="ghost sm" onclick="openNewModal('script')">Colar um roteiro pronto</button>
+          <button type="button" class="ghost sm" onclick="setAppView('voicebrand')">Cadastrar marca por voz</button>
         </div>
-
-        <div style="display:flex;flex-direction:column;gap:12px">
-          <div class="section-bar">
-            <h3>Projetos recentes (${projects.length})</h3>
-            ${currentSlug ? `<button type="button" class="ghost sm" onclick="setAppView('editor')">Voltar ao último editor (${escHtml(currentSlug)})</button>` : ''}
-          </div>
-          <div class="recent-grid">${recentCards}</div>
-        </div>
+        ${recent ? `<div class="section-bar"><h3>Projetos recentes</h3></div><div class="cr-recents">${recent}</div>` : ''}
       </div>
     </div>`;
 }
@@ -896,6 +1078,14 @@ async function toggleMicRecording() {
 }
 
 function getClonePipelineStages(mode) {
+  const base = getClonePipelineStagesBase(mode);
+  if (!cloneState.estilo) return base;
+  const out = base.filter((st) => st.id !== 'done').map((st) => ({ ...st, minPct: Math.min(st.minPct, 83), maxPct: Math.min(st.maxPct, 84) }));
+  out.push({ id: 'estilo', name: 'Cenas no estilo', engine: 'IA local', minPct: 85, maxPct: 99, desc: 'A IA desenha as cenas sob medida no estilo escolhido.', activities: ['Desenhando cenas no estilo escolhido...', 'Conferindo os selos de qualidade de cada cena...', 'Encaixando as cenas nas batidas da fala...'] });
+  out.push(base.find((st) => st.id === 'done'));
+  return out.filter(Boolean);
+}
+function getClonePipelineStagesBase(mode) {
   if (mode === 'avatar') {
     return [
       { id: 'init', name: 'Preparo', engine: 'Estúdio', minPct: 0, maxPct: 14, desc: 'Validando roteiro, marca e parâmetros do projeto.', activities: ['Preparando pasta e metadados do projeto...', 'Validando configurações de identidade visual...'] },
@@ -1443,7 +1633,9 @@ async function submitCloneVideo() {
         voice: cloneState.geminiVoice,
         avatarId: cloneState.avatarId || '',
         speed: cloneState.speed,
-        uploadedAudioPath: cloneState.uploadedAudioPath || ''
+        uploadedAudioPath: cloneState.uploadedAudioPath || '',
+        estilo: cloneState.estilo || null,
+        aiProviderId: cloneState.aiProviderId || ''
       })
     });
     if (!startRes.ok || !startRes.jobId) {
@@ -1468,6 +1660,9 @@ async function submitCloneVideo() {
 }
 
 function renderCloneView() {
+  // A tela Criar vídeo usa o mesmo motor; enquanto ela está aberta, o progresso aparece nela.
+  if (appView === 'home') { renderHomeView(); return; }
+  if (appView !== 'clone') return;
   const pane = document.getElementById('detailPane');
   const caps = capabilities || {};
   const hasRef = Boolean(cloneState.analysis);
@@ -2454,6 +2649,7 @@ function seekTo(sec, syncVideo = true) {
   const dur = getTimelineDuration();
   playheadSec = Math.max(0, Math.min(dur, Number(sec || 0)));
   updatePlayheadDom();
+  codeLabSync();
   if (syncVideo) {
     const vid = document.getElementById('nleVideo');
     if (vid && Number.isFinite(vid.duration || dur)) {
@@ -2639,9 +2835,8 @@ function startSceneResize(ev, idx) {
     const rect = track.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     const raw = ratio * dur;
-    let snapped = snapEnabled ? Math.round(raw * 2) / 2 : Math.round(raw * 20) / 20;
-    if (snapEnabled && Math.abs(raw - playheadSec) < dur * 0.015) snapped = playheadSec;
-    const clamped = Math.max(minT, Math.min(maxT, snapped));
+    const snap = snapDragTime(raw, dur);
+    const clamped = Math.max(minT, Math.min(maxT, snap.t));
     const tVal = Number(clamped.toFixed(2));
     draftScenes[idx].end = tVal;
     draftScenes[idx + 1].start = tVal;
@@ -2654,7 +2849,7 @@ function startSceneResize(ev, idx) {
       if (personEls[k]) personEls[k].style.width = pct;
     });
     seekTo(tVal, true);
-    if (clientY != null) showDragTip(clientX, clientY, tVal.toFixed(2) + 's');
+    if (clientY != null) showDragTip(clientX, clientY, tVal.toFixed(2) + 's' + (snap.beat ? ' · na batida' : ''));
   };
   const onMove = (e) => updateFromClientX(e.clientX, e.clientY);
   const onUp = () => {
@@ -2685,13 +2880,12 @@ function startPunchDrag(ev, idx) {
     const rect = wave.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
     const raw = ratio * dur;
-    let snapped = snapEnabled ? Math.round(raw * 2) / 2 : Math.round(raw * 20) / 20;
-    if (snapEnabled && Math.abs(raw - playheadSec) < dur * 0.015) snapped = playheadSec;
-    const tVal = Number(Math.max(0, Math.min(dur, snapped)).toFixed(2));
+    const snap = snapDragTime(raw, dur);
+    const tVal = Number(Math.max(0, Math.min(dur, snap.t)).toFixed(2));
     draftPunchIns[idx].at = tVal;
     marker.style.left = ((tVal / dur) * 100) + '%';
     seekTo(tVal, true);
-    if (clientY != null) showDragTip(clientX, clientY, 'Zoom ' + tVal.toFixed(2) + 's');
+    if (clientY != null) showDragTip(clientX, clientY, 'Zoom ' + tVal.toFixed(2) + 's' + (snap.beat ? ' · na batida' : ''));
   };
   const onMove = (e) => updateFromClientX(e.clientX, e.clientY);
   const onUp = () => {
@@ -2766,6 +2960,19 @@ async function runQuickCommand(presetText) {
   if (!raw || !currentSlug || busy) return;
   if (!presetText && input) input.value = '';
 
+  if (/sob medida|anima[cç][aã]o (personalizada|pr[oó]pria|exclusiva)|cena (com|em|por) c[oó]digo/i.test(raw)) {
+    const idx = Math.max(0, draftScenes.findIndex((sc) => playheadSec >= Number(sc.start) && playheadSec < Number(sc.end)));
+    const cur = draftScenes[idx];
+    if (cur) {
+      if (cur.type !== 'codigo') { draftScenes[idx] = makeDefaultScene('codigo', Number(cur.start), Number(cur.end)); scenesDirty = true; }
+      selectedSceneIdx = idx; activeTab = 'scenes'; leftMode = 'inspector';
+      const pedido = raw.replace(/^.*?(sob medida|c[oó]digo|personalizada|pr[oó]pria|exclusiva)[:,]?\s*/i, '').trim();
+      codeLab.key = ''; renderDetail();
+      if (pedido.length > 8) { codeLab.pedido = pedido; renderDetail(); }
+      showToast('Cena ' + (idx + 1) + ' virou Sob medida. Escolha uma receita e clique em Criar com IA.');
+      return;
+    }
+  }
   const thread = getChatThread(currentSlug);
   thread.push({ role: 'user', text: raw });
   thread.push({ role: 'ai', pending: true, text: 'Interpretando pedido e atualizando composição...' });
@@ -3543,13 +3750,13 @@ function selectScene(i) {
   if (sc && sc.start != null) seekTo(Number(sc.start), true);
 }
 
-const SCENE_TYPES = ['hook','statement','list','flow','swap','paths','cta','stat','chart','tree','media','person-kinetic','broll-full','pip-demo','floating-overlay','stage-3d','stage-3d-full','cutout-layer','virtual-studio-3d'];
+const SCENE_TYPES = ['codigo','hook','statement','list','flow','swap','paths','cta','stat','chart','tree','media','person-kinetic','broll-full','pip-demo','floating-overlay','stage-3d','stage-3d-full','cutout-layer','virtual-studio-3d'];
 const SCENE_LABELS = {
   hook:'Hook', statement:'Frase', list:'Lista', flow:'Fluxo', swap:'Troca', paths:'Caminhos',
   cta:'CTA', stat:'Número', chart:'Gráfico', tree:'Árvore', media:'Mídia',
   'person-kinetic':'Texto + Pessoa', 'broll-full':'B-Roll', 'pip-demo':'PiP Demo',
   'floating-overlay':'Cartão', 'stage-3d':'Palco 3D', 'stage-3d-full':'3D Cheio',
-  'cutout-layer':'Recorte + Fundo', 'virtual-studio-3d':'Estúdio 3D'
+  'cutout-layer':'Recorte + Fundo', 'virtual-studio-3d':'Estúdio 3D', codigo:'Sob medida (IA)'
 };
 const CUTOUT_TYPES = new Set(['virtual-studio-3d', 'cutout-layer']);
 
@@ -3570,6 +3777,7 @@ function changeSceneScenario(scenario) {
 }
 function makeDefaultScene(type, start, end) {
   const s = Number(start.toFixed(2)), e = Number(end.toFixed(2)), mid = Number(((s + e) / 2).toFixed(2));
+  if (type === 'codigo') return { type, start: s, end: e, pedido: '', receita: '' };
   if (type === 'hook' || type === 'person-kinetic') return { type, start: s, end: e, eyebrow: 'DESTAQUE', lines: [{ text: 'Nova linha', at: Number((s + 0.2).toFixed(2)), accent: true }] };
   if (type === 'cta') return { type, start: s, end: e, eyebrow: 'CHAMADA', lines: [{ text: 'Próximo passo', at: Number((s + 0.2).toFixed(2)), accent: true }], button: { text: 'SAIBA MAIS', at: mid } };
   if (type === 'list') return { type, start: s, end: e, eyebrow: 'PONTOS', dimPrevious: true, items: [{ text: 'Item 1', at: Number((s + 0.2).toFixed(2)) }, { text: 'Item 2', at: mid }] };
@@ -3685,6 +3893,8 @@ function removePunchIn(idx) {
 }
 async function saveScenesNow() {
   if (!currentSlug || busy) return;
+  const pendingCode = draftScenes.findIndex((sc) => sc.type === 'codigo' && !sc.src);
+  if (pendingCode >= 0) { selectedSceneIdx = pendingCode; activeTab = 'scenes'; leftMode = 'inspector'; renderDetail(); showToast('A cena ' + (pendingCode + 1) + ' (sob medida) ainda não foi aceita. Crie e aceite a animação antes de salvar.'); return; }
   setBusy(true, 'Salvando cenas e reconstruindo...');
   consoleOpen = true;
   const res = await api('/api/project/' + encodeURIComponent(currentSlug) + '/scenes', {
@@ -3791,6 +4001,8 @@ function renderSceneEditor() {
     if (s.type === 'cta') {
       specificHtml += `<div class="ed-row"><label style="font-size:12px">Botão CTA:</label><input type="text" value="${escHtml(s.button?.text || '')}" oninput="draftScenes[selectedSceneIdx].button=draftScenes[selectedSceneIdx].button||{};draftScenes[selectedSceneIdx].button.text=this.value;scenesDirty=true"><input type="number" step="0.05" style="max-width:85px" value="${s.button?.at ?? s.end}" oninput="draftScenes[selectedSceneIdx].button=draftScenes[selectedSceneIdx].button||{};draftScenes[selectedSceneIdx].button.at=Number(this.value);scenesDirty=true"></div>`;
     }
+  } else if (s.type === 'codigo') {
+    specificHtml += renderCodeLab(s);
   } else if (s.type === 'statement') {
     specificHtml += `<div class="field"><label>Frase principal</label><input type="text" value="${escHtml(s.text || '')}" oninput="updateSceneField('text',this.value)"></div>
       <div class="ed-grid"><div class="field"><label>Entrada (s)</label><input type="number" step="0.05" value="${s.at ?? s.start}" oninput="updateSceneField('at',this.value,true)"></div>
@@ -3860,6 +4072,7 @@ function renderSceneEditor() {
       <button type="button" class="primary sm" onclick="saveScenesNow()">${scenesDirty ? 'Salvar alterações *' : 'Salvar e atualizar'}</button>
     </div>
     ${cutoutWarnHtml}
+    ${s.type !== 'codigo' ? `<div class="insp-promo"><span>Quer uma animação feita sob medida? Escolha um estilo entre centenas de vídeos reais feitos com IA.</span><button type="button" class="sm" onclick="openInspirations(selectedSceneIdx)">Ver inspirações</button></div>` : ''}
     <div class="ed-grid">
       <div class="field"><label>Cenário / Modo Visual</label><select onchange="changeSceneScenario(this.value)">${scenarioOpts}</select></div>
       <div class="field"><label>Tipo de cena</label><select onchange="changeSceneType(this.value)">${typeOpts}</select></div>
@@ -4143,6 +4356,10 @@ function renderTimeline(v, qa, d) {
             <div class="mt-lbl">${eyeBtn('scenes')} <span>Cenas</span></div>
             <div class="timeline-track">${segs}${gaps}</div>
           </div>
+          <div id="mtRow-beats" class="mt-row">
+            <div class="mt-lbl sub">${beatLaneLabel()}</div>
+            ${renderBeatLane(dur)}
+          </div>
           <div id="mtRow-video" class="mt-row ${hiddenTracks.video ? 'dimmed' : ''}">
             <div class="mt-lbl sub">${eyeBtn('video')} <span>Vídeo</span><span class="mt-sub" title="${escHtml(recName)}">${escHtml(recName)}</span></div>
             <div class="nle-filmstrip" onmousedown="startPlayheadScrub(event)">${filmHtml}</div>
@@ -4181,6 +4398,7 @@ function renderVisualQa(qa, aq) {
       <div class="kpi ${qa.firstChangeSec <= 1.5 ? 'ok' : qa.firstChangeSec ? 'warn' : ''}"><div class="k">1ª mudança</div><div class="v">${qa.firstChangeSec != null ? qa.firstChangeSec + 's' : 'n/d'}</div></div>
       <div class="kpi ${qa.maxGap?.span <= 3.5 ? 'ok' : qa.maxGap ? 'warn' : ''}"><div class="k">Maior janela</div><div class="v">${qa.maxGap ? qa.maxGap.span + 's' : 'n/d'}</div></div>
       <div class="kpi"><div class="k">Ritmo (beats/m)</div><div class="v">${qa.beatsPerMin ?? 'n/d'}</div></div>
+      <div class="kpi ${qa.onBeatPct == null ? '' : qa.onBeatPct >= 50 ? 'ok' : 'warn'}"><div class="k">Na batida (${qa.beatSource === 'musica' ? (qa.bpm + ' BPM') : 'fala'})</div><div class="v">${qa.onBeatPct != null ? qa.onBeatPct + '%' : 'n/d'}</div></div>
       <div class="kpi ${aq.clipping === false ? 'ok' : aq.clipping ? 'err' : ''}"><div class="k">Áudio master</div><div class="v">${aq.integrated_lufs != null ? aq.integrated_lufs + ' LUFS' : 'Original'}</div></div>
       <div class="kpi ${qa.safeZoneStatus === 'ok' ? 'ok' : qa.safeZoneStatus ? 'warn' : ''}"><div class="k">Zonas seguras</div><div class="v">${qa.safeZoneStatus === 'ok' ? 'OK' : qa.safeZoneStatus ? 'Atenção' : 'n/d'}</div></div>
     </div>`;
@@ -4189,7 +4407,12 @@ function renderVisualQa(qa, aq) {
     ...(qa.safeZoneNotes || []).map((n) => `<li>${escHtml(n)}</li>`),
     ...(aq.clipping ? ['<li class="warn">Alerta: clipping detectado no áudio masterizado (' + aq.true_peak_dbfs + ' dBFS).</li>'] : [])
   ];
-  return kpis + (alerts.length ? '<ul class="alert-list">' + alerts.join('') + '</ul>' : '<p style="margin:8px 0 0;font-size:13px;color:var(--ok)">Nenhum alerta de ritmo, áudio ou zona segura.</p>');
+  const off = (qa.offBeat || []).slice(0, 6);
+  const fixes = `<div class="cs-fixes">
+      <button type="button" class="sm" onclick="snapAllToBeats()" ${beatTimes().length ? '' : 'disabled'}>Encaixar cortes e zooms nas batidas</button>
+      ${off.length ? '<span class="cs-hint">Fora da batida:</span>' + off.map((o) => `<button type="button" class="cmd-chip" onclick="seekTo(${o.t},true)" title="${escHtml(o.kind)} ${escHtml(o.label)}: a ${o.dist}s da batida ${o.beat}s">${o.t}s</button>`).join('') : ''}
+    </div>`;
+  return kpis + fixes + (alerts.length ? '<ul class="alert-list">' + alerts.join('') + '</ul>' : '<p style="margin:8px 0 0;font-size:13px;color:var(--ok)">Nenhum alerta de ritmo, áudio ou zona segura.</p>');
 }
 
 function renderDetail() {
@@ -4227,6 +4450,13 @@ function renderDetail() {
 
   const showFacelessHint = playerMode !== 'studio' && !selectedExport && Boolean(v.faceless) && dismissedStageHintSlug !== d.slug;
   const showRawVideoRibbon = playerMode !== 'studio' && !selectedExport && !v.faceless && draftScenes.length > 0 && dismissedStageHintSlug !== d.slug;
+  const pe = d.planoEstilo;
+  const hasCaps = (v.captions || []).length > 0;
+  const styleBannerHtml = pe && !pe.aplicado
+    ? `<div class="insp-promo cr-style-banner"><span><b>Estilo ${escHtml(pe.tipo)}</b> pronto para aplicar${hasCaps ? '.' : ': primeiro transcreva a gravação.'}</span>${hasCaps
+        ? `<button type="button" class="primary sm" onclick="runAction('apply-style')">Aplicar estilo</button>`
+        : `<button type="button" class="primary sm" onclick="runAction('transcribe')">Transcrever</button>`}</div>`
+    : '';
   const stageOverlayHtml = showFacelessHint
     ? `<div class="rm-stage-guide">
          <div class="rm-stage-guide-card">
@@ -4277,6 +4507,8 @@ function renderDetail() {
          <div class="rm-msg-meta"><span class="pill ok">Assistente NLE</span> <span>${escHtml(curSceneLabel)}</span></div>
          <div>Projeto <b>${escHtml(d.slug)}</b> com <b>${draftScenes.length} cenas</b> em <b>${Number(v.duration || 0).toFixed(1)}s</b>. Peça qualquer ajuste nas cenas, zooms, cenário 3D ou legendas.</div>
          <div class="cmd-chips" style="margin-top:6px">
+           <button type="button" class="cmd-chip" onclick="runQuickCommand('cena sob medida')">Cena sob medida (IA)</button>
+           <button type="button" class="cmd-chip" onclick="openInspirations()">Inspirações</button>
            <button type="button" class="cmd-chip" onclick="runQuickCommand('coloca a cena atual em 3d')">Colocar cena em 3D</button>
            <button type="button" class="cmd-chip" onclick="runQuickCommand('coloca a cena atual em tela dividida')">Tela dividida</button>
            <button type="button" class="cmd-chip" onclick="runQuickCommand('adiciona zoom aqui')">+ Zoom no cursor</button>
@@ -4396,6 +4628,7 @@ function renderDetail() {
             <button type="button" class="rm-mode-btn ${leftMode==='pipeline'?'active':''}" onclick="setLeftMode('pipeline')">Etapas</button>
           </div>
         </div>
+        ${styleBannerHtml}
         ${leftBodyHtml}
       </div>
 
@@ -4485,6 +4718,463 @@ function renderDetail() {
   if (cEl) cEl.textContent = logText;
   bindNlePlayer();
   if (busy) setBusy(true);
+  if (document.querySelector('canvas.cs-thumb')) requestAnimationFrame(csPaintThumbs);
+}
+
+// ---------- Cena sob medida (type: "codigo"), galeria de movimentos e grade de batidas ----------
+let codeLab = { key: '', code: '', seals: [], resumo: '', batidas: [], pedido: '', receitaId: '', inspiracaoSlug: '', inspiracaoAutor: '', galeria: 'receitas', ajuste: '', generating: false, error: '', provider: '', kitOpts: null, previewT: 0, playing: false };
+let recipesData = null, recipesLoading = false, csKitFactory = null, csFontBuf = null;
+let beatSnapEnabled = true;
+const thumbCache = new Map();
+
+function csScene() { const s = draftScenes[selectedSceneIdx]; return s && s.type === 'codigo' ? s : null; }
+function csKeyFor(s) { return currentSlug + '|' + selectedSceneIdx + '|' + s.start + '|' + s.end + '|' + (s.src || ''); }
+
+async function ensureRecipes() {
+  if (recipesData || recipesLoading) return recipesData;
+  recipesLoading = true;
+  try {
+    recipesData = await api('/api/code-scene/recipes');
+    csKitFactory = new Function(recipesData.runtime + '\nreturn __csKit;')();
+  } catch { recipesData = { receitas: [], runtime: '' }; }
+  recipesLoading = false;
+  renderDetail();
+  return recipesData;
+}
+async function ensureFontBuffer() {
+  if (csFontBuf) return csFontBuf;
+  try { csFontBuf = await (await fetch('/api/assets/manrope.ttf')).arrayBuffer(); } catch { csFontBuf = null; }
+  return csFontBuf;
+}
+
+function sceneWordsLocal(s) {
+  const caps = draftCaptions.length ? draftCaptions : (currentDetail?.captions || []);
+  const st = Number(s.start), en = Number(s.end);
+  return caps.flatMap((g) => g.words || [])
+    .filter((w) => Number(w.start) >= st - 0.01 && Number(w.start) < en)
+    .map((w) => ({ word: String(w.word || '').trim(), t: Math.round((Number(w.start) - st) * 1000) / 1000, fim: Math.round((Number(w.end) - st) * 1000) / 1000 }));
+}
+function scenePalette() {
+  const th = { background: '#171b1a', foreground: '#f4f0e6', accent: '#eec66d', secondary: '#a5c3b3', ...(currentDetail?.video?.theme || {}) };
+  return { fundo: th.background, texto: th.foreground, destaque: th.accent, apoio: th.secondary };
+}
+function localKitOpts(s) {
+  const chapters = (currentDetail?.video?.chapters || []).length;
+  return { w: 952, h: 1080 - 150 - (chapters ? 120 : 70), d: Math.round((Number(s.end) - Number(s.start)) * 100) / 100, palette: scenePalette(), words: sceneWordsLocal(s) };
+}
+
+// Ordena as receitas pelo que a fala da cena sugere (número, comparação, etapas, abertura).
+function rankRecipes(s) {
+  const list = recipesData?.receitas || [];
+  const text = sceneWordsLocal(s).map((w) => w.word.toLowerCase()).join(' ');
+  const want = new Set();
+  if (/\d/.test(text)) want.add('numero');
+  if (/\b(antes|depois|versus|contra|melhor|pior|em vez)\b/.test(text)) want.add('comparacao');
+  if (/\b(primeiro|segundo|terceiro|passo|etapa|depois|então|fase)\b/.test(text)) { want.add('processo'); want.add('etapas'); }
+  if (selectedSceneIdx === 0) { want.add('gancho'); want.add('abertura'); }
+  if (selectedSceneIdx === draftScenes.length - 1) { want.add('cta'); want.add('conclusao'); }
+  const score = (r) => (r.quandoUsar || []).filter((q) => want.has(q)).length;
+  return [...list].map((r, i) => ({ r, i, sc: score(r) })).sort((a, b) => b.sc - a.sc || a.i - b.i).map((x) => ({ ...x.r, sugerida: x.sc > 0 }));
+}
+
+function sealsHtml(seals) {
+  if (!seals?.length) return '<p class="cs-hint">Os selos aparecem quando houver uma animação para testar.</p>';
+  return '<div class="cs-seals">' + seals.map((x) => `<span class="cs-seal ${x.ok ? 'ok' : (x.critical ? 'err' : 'warn')}" title="${escHtml(x.detail || '')}">${x.ok ? '✓' : (x.critical ? '✕' : '!')} ${escHtml(x.label)}</span>`).join('') + '</div>';
+}
+
+function renderCodeLab(s) {
+  if (!recipesData) { ensureRecipes(); return '<div class="empty" style="padding:14px">Carregando receitas de movimento...</div>'; }
+  const key = csKeyFor(s);
+  if (codeLab.key !== key) {
+    const saved = s.src ? (currentDetail?.codeScenes || {})[s.src] || '' : '';
+    codeLab = { ...codeLab, key, code: saved, seals: [], resumo: '', batidas: Array.isArray(s.batidas) ? s.batidas : [], error: '', provider: '', pedido: s.pedido || sceneWordsLocal(s).map((w) => w.word).join(' '), receitaId: s.receita || '', inspiracaoSlug: s.inspiracao?.slug || '', inspiracaoAutor: s.inspiracao?.autor || '', ajuste: '', previewT: Math.min(1.5, (Number(s.end) - Number(s.start)) / 2), playing: false };
+    if (saved) csCheck(saved);
+  }
+  const ranked = rankRecipes(s);
+  const cards = ranked.map((r) => `
+    <button type="button" class="cs-card ${codeLab.receitaId === r.id ? 'active' : ''}" onclick="csPickRecipe('${escHtml(r.id)}')" onmouseenter="csThumbPlay(this,'${escHtml(r.id)}')" onmouseleave="csThumbStop(this,'${escHtml(r.id)}')" title="${escHtml(r.resumo || '')}">
+      <canvas class="cs-thumb" data-recipe="${escHtml(r.id)}" width="476" height="430"></canvas>
+      <span class="cs-card-name">${escHtml(r.nome)}</span>
+      ${r.sugerida ? '<span class="cs-card-tag">sugerida</span>' : ''}
+    </button>`).join('');
+  const recipe = (recipesData.receitas || []).find((r) => r.id === codeLab.receitaId);
+  const savedCode = s.src ? (currentDetail?.codeScenes || {})[s.src] : '';
+  const isSaved = Boolean(s.src && savedCode && savedCode.trim() === codeLab.code.trim());
+  const blocked = codeLab.seals.some((x) => x.critical && !x.ok);
+  const aiList = Array.isArray(currentDetail?.aiProviders) ? currentDetail.aiProviders : [];
+  const dur = Number(s.end) - Number(s.start);
+  return `<div class="cs-lab">
+    <div class="cs-head">
+      <div class="tabs cs-tabs" role="tablist">
+        <button type="button" role="tab" class="tab ${codeLab.galeria !== 'inspiracoes' ? 'active' : ''}" aria-selected="${codeLab.galeria !== 'inspiracoes'}" onclick="setCodeGallery('receitas')">Receitas (${(recipesData.receitas || []).length})</button>
+        <button type="button" role="tab" class="tab ${codeLab.galeria === 'inspiracoes' ? 'active' : ''}" aria-selected="${codeLab.galeria === 'inspiracoes'}" onclick="setCodeGallery('inspiracoes')">Inspirações (vídeos reais)</button>
+      </div>
+      <span class="cs-hint">${codeLab.galeria === 'inspiracoes' ? 'Vídeos reais feitos com IA: escolha um estilo para a IA recriar com a sua marca.' : 'Passe o mouse para ver o movimento. As sugeridas combinam com a fala desta cena.'}</span>
+    </div>
+    ${codeLab.galeria === 'inspiracoes' ? renderInspirations() : `<div class="cs-gallery">${cards}</div>`}
+    ${codeLab.galeria !== 'inspiracoes' && recipe ? `<div class="cs-recipe"><b>${escHtml(recipe.nome)}</b><ul>${(recipe.regras || []).map((x) => `<li>${escHtml(x)}</li>`).join('')}</ul>${(recipe.inspiradoEm || []).length ? `<span class="cs-hint">Inspirado em: ${recipe.inspiradoEm.map((u, i) => `<a href="${escHtml(u)}" target="_blank" rel="noopener noreferrer">post ${i + 1}</a>`).join(', ')}</span>` : ''}</div>` : ''}
+    <div class="cs-main">
+      <div class="cs-preview">
+        ${codeLab.code ? `<iframe id="csFrame" class="cs-frame" sandbox="allow-scripts" title="Prévia da cena sob medida" srcdoc="${escHtml(csFrameDoc())}" onload="csFrameInit()"></iframe>` : `<div class="cs-empty"><p>Escolha uma receita e clique em <b>Criar com IA</b>, ou em <b>Usar a receita</b> para começar sem IA.</p></div>`}
+        <div class="cs-scrub">
+          <button type="button" class="sm" onclick="csTogglePlay()" ${codeLab.code ? '' : 'disabled'}>${codeLab.playing ? 'Pausar' : 'Tocar'}</button>
+          <input id="csScrub" type="range" min="0" max="${dur.toFixed(2)}" step="0.01" value="${codeLab.previewT}" oninput="csSeek(Number(this.value), true)" ${codeLab.code ? '' : 'disabled'}>
+          <span id="csTime" class="num">${codeLab.previewT.toFixed(2)}s</span>
+        </div>
+        ${(codeLab.batidas || []).length ? `<div class="cs-beats">${codeLab.batidas.map((b) => `<span style="left:${(b / dur) * 100}%" title="Mudança em ${b}s"></span>`).join('')}</div>` : ''}
+      </div>
+      <div class="cs-side">
+        ${codeLab.inspiracaoSlug ? `<div class="insp-chosen"><span>Inspirado em <b>@${escHtml(codeLab.inspiracaoAutor || codeLab.inspiracaoSlug)}</b></span><button type="button" class="ghost sm" onclick="setCodeGallery('inspiracoes')">Ver</button><button type="button" class="ghost sm" onclick="inspClear()" aria-label="Remover inspiração">✕</button></div>` : ''}
+        <label class="cs-label" for="csPedido">O que a cena deve mostrar</label>
+        <textarea id="csPedido" rows="3" oninput="codeLab.pedido=this.value" placeholder="Ex.: mostre as três etapas da fala, uma de cada vez">${escHtml(codeLab.pedido)}</textarea>
+        <div class="btn-row">
+          <button type="button" class="primary sm" onclick="csGenerate()" ${codeLab.generating || !aiList.length ? 'disabled' : ''} title="${aiList.length ? 'Gera com ' + escHtml(aiList[0].label) : 'Nenhuma IA conectada'}">${codeLab.generating ? '<span class="spinner"></span> Criando...' : (codeLab.code ? 'Refazer com IA' : 'Criar com IA')}</button>
+          <button type="button" class="sm" onclick="csUseRecipe()" ${recipe ? '' : 'disabled'}>Usar a receita</button>
+        </div>
+        ${aiList.length ? '' : '<p class="cs-hint">Nenhuma IA conectada. Entre num CLI (Claude Code, Codex ou Gemini) para gerar; a receita funciona sem IA.</p>'}
+        ${codeLab.error ? `<p class="cs-error">${escHtml(codeLab.error)}</p>` : ''}
+        ${codeLab.resumo ? `<p class="cs-resumo">${escHtml(codeLab.resumo)}${codeLab.provider ? ` <span class="cs-hint">(${escHtml(codeLab.provider)})</span>` : ''}</p>` : ''}
+        ${sealsHtml(codeLab.seals)}
+        <div class="ed-row cs-adjust">
+          <input id="csAjuste" type="text" value="${escHtml(codeLab.ajuste)}" oninput="codeLab.ajuste=this.value" onkeydown="if(event.key==='Enter')csGenerate(true)" placeholder="Ajustar: mais lento, troca a cor do destaque..." ${codeLab.code ? '' : 'disabled'}>
+          <button type="button" class="sm" onclick="csGenerate(true)" ${codeLab.code && !codeLab.generating && aiList.length ? '' : 'disabled'}>Ajustar</button>
+        </div>
+        <div class="btn-row">
+          ${isSaved ? `<span class="pill ok" style="font-size:11px">Salva em ${escHtml(s.src)}</span>` : `<button type="button" class="primary sm" onclick="csAccept()" ${codeLab.code && !blocked && codeLab.seals.length ? '' : 'disabled'}>Aceitar e salvar</button>`}
+        </div>
+        ${codeLab.code ? `<details class="cs-code"><summary>Ver código</summary><pre>${escHtml(codeLab.code)}</pre></details>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function csFrameDoc() {
+  const runtime = recipesData?.runtime || '';
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; font-src data:">
+<style>html,body{margin:0;background:${scenePalette().fundo};overflow:hidden}canvas{width:100%;height:auto;display:block}</style></head><body><canvas id="c" width="952" height="860"></canvas><script>
+${runtime}
+var draw=null,kit=null,cv=document.getElementById('c'),ctx=cv.getContext('2d'),lastT=0;
+function paint(t){lastT=t;if(!draw||!kit)return;try{if(ctx.reset)ctx.reset();draw(ctx,Math.min(Math.max(t,0),kit.d),kit.d,kit);}catch(e){parent.postMessage({type:'cs-err',msg:String(e&&e.message||e)},'*');}}
+addEventListener('message',function(ev){var m=ev.data||{};
+ if(m.type==='init'){cv.width=m.kit.w;cv.height=m.kit.h;kit=__csKit(m.kit);
+  try{draw=new Function('ctx','t','d','kit','"use strict";\\n'+m.code);}catch(e){draw=null;parent.postMessage({type:'cs-err',msg:'Erro de sintaxe: '+e.message},'*');}
+  if(m.font&&typeof FontFace!=='undefined'){try{var f=new FontFace('Manrope',m.font,{weight:'200 800'});f.load().then(function(ff){document.fonts.add(ff);paint(lastT);});}catch(e){}}
+  paint(m.t||0);}
+ else if(m.type==='seek'){paint(m.t);}});
+<\/script></body></html>`;
+}
+
+async function csFrameInit() {
+  const fr = document.getElementById('csFrame');
+  const s = csScene();
+  if (!fr || !s || !codeLab.code) return;
+  const font = await ensureFontBuffer();
+  codeLab.kitOpts = localKitOpts(s);
+  fr.contentWindow.postMessage({ type: 'init', code: codeLab.code, kit: codeLab.kitOpts, font: font ? font.slice(0) : null, t: codeLab.previewT }, '*');
+}
+window.addEventListener('message', (ev) => {
+  const fr = document.getElementById('csFrame');
+  if (!fr || ev.source !== fr.contentWindow) return;
+  if (ev.data?.type === 'cs-err') { codeLab.error = 'Erro na prévia: ' + ev.data.msg; const el = document.querySelector('.cs-error'); if (el) el.textContent = codeLab.error; }
+});
+
+function csSeek(t, fromScrub = false) {
+  const s = csScene();
+  if (!s) return;
+  const d = Number(s.end) - Number(s.start);
+  codeLab.previewT = Math.max(0, Math.min(d, t));
+  const fr = document.getElementById('csFrame');
+  if (fr) fr.contentWindow.postMessage({ type: 'seek', t: codeLab.previewT }, '*');
+  const lbl = document.getElementById('csTime'); if (lbl) lbl.textContent = codeLab.previewT.toFixed(2) + 's';
+  const rng = document.getElementById('csScrub'); if (rng && !fromScrub) rng.value = String(codeLab.previewT);
+  if (fromScrub) { playheadSec = Number(s.start) + codeLab.previewT; updatePlayheadDom(); }
+}
+// Playhead da timeline → prévia, quando a cena sob medida selecionada está sob o cursor.
+function codeLabSync() {
+  const s = csScene();
+  if (!s || codeLab.playing) return;
+  if (playheadSec >= Number(s.start) && playheadSec <= Number(s.end)) csSeek(playheadSec - Number(s.start));
+}
+function csTogglePlay() {
+  const s = csScene();
+  if (!s) return;
+  codeLab.playing = !codeLab.playing;
+  const btn = document.querySelector('.cs-scrub button');
+  if (btn) btn.textContent = codeLab.playing ? 'Pausar' : 'Tocar';
+  if (!codeLab.playing) return;
+  const d = Number(s.end) - Number(s.start);
+  let last = performance.now();
+  const step = (now) => {
+    if (!codeLab.playing || csScene() !== s) { codeLab.playing = false; return; }
+    let t = codeLab.previewT + (now - last) / 1000;
+    last = now;
+    if (t > d) t = 0;
+    csSeek(t);
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+// Miniaturas: as receitas são código do próprio estúdio (config/receitas-movimento.json) e rodam direto na página.
+function csThumbDraw(canvas, id, t) {
+  const r = (recipesData?.receitas || []).find((x) => x.id === id);
+  if (!r || !csKitFactory) return;
+  let fn = thumbCache.get(id);
+  if (!fn) { try { fn = new Function('ctx', 't', 'd', 'kit', '"use strict";\n' + r.exemplo); } catch { return; } thumbCache.set(id, fn); }
+  const kit = csKitFactory({ w: 952, h: 860, d: 4, palette: scenePalette(), words: [] });
+  const ctx = canvas.getContext('2d');
+  try {
+    if (ctx.reset) ctx.reset(); else ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = kit.palette.fundo; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.scale(canvas.width / 952, canvas.height / 860);
+    fn(ctx, t, 4, kit);
+  } catch { /* miniatura com erro fica em branco */ }
+}
+function csPaintThumbs() {
+  document.querySelectorAll('canvas.cs-thumb').forEach((c) => csThumbDraw(c, c.dataset.recipe, 2.6));
+}
+function csThumbPlay(btn, id) {
+  const c = btn.querySelector('canvas');
+  if (!c) return;
+  const t0 = performance.now();
+  btn.__playing = true;
+  const step = (now) => { if (!btn.__playing) return; csThumbDraw(c, id, ((now - t0) / 1000) % 4); requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function csThumbStop(btn, id) {
+  btn.__playing = false;
+  const c = btn.querySelector('canvas');
+  if (c) csThumbDraw(c, id, 2.6);
+}
+
+function csPickRecipe(id) { codeLab.receitaId = id; renderDetail(); }
+async function csCheck(code) {
+  const s = csScene();
+  if (!s || !currentSlug) return;
+  const res = await api('/api/project/' + encodeURIComponent(currentSlug) + '/code-scene/check', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scene: { start: s.start, end: s.end }, code })
+  });
+  if (code !== codeLab.code) return;
+  codeLab.seals = res.seals || [];
+  if (res.error) codeLab.error = res.error;
+  renderDetail();
+}
+function csUseRecipe() {
+  const r = (recipesData?.receitas || []).find((x) => x.id === codeLab.receitaId);
+  if (!r) return;
+  // As receitas mudam a tela nas palavras fortes da fala (4 letras ou mais): elas viram as batidas da cena no QA de ritmo.
+  const s = csScene();
+  const fortes = s ? sceneWordsLocal(s).filter((w) => w.word.replace(/[^\p{L}\p{N}]/gu, '').length >= 4 && w.t > 0.05).map((w) => w.t) : [];
+  codeLab.code = r.exemplo; codeLab.resumo = r.resumo || ''; codeLab.provider = 'receita'; codeLab.error = ''; codeLab.seals = []; codeLab.batidas = fortes.slice(0, 24);
+  renderDetail();
+  csCheck(r.exemplo);
+}
+async function csGenerate(isAdjust = false) {
+  const s = csScene();
+  if (!s || codeLab.generating) return;
+  if (isAdjust && !codeLab.ajuste.trim()) { showToast('Descreva o ajuste antes.'); return; }
+  codeLab.generating = true; codeLab.error = '';
+  renderDetail();
+  const res = await api('/api/project/' + encodeURIComponent(currentSlug) + '/code-scene', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      scene: { start: s.start, end: s.end }, pedido: codeLab.pedido, receitaId: codeLab.receitaId, inspiracaoSlug: codeLab.inspiracaoSlug,
+      ajuste: isAdjust ? codeLab.ajuste : '', codigoAtual: isAdjust ? codeLab.code : '', providerId: selectedAiProvider
+    })
+  }).catch((e) => ({ ok: false, error: String(e.message || e) }));
+  codeLab.generating = false;
+  if (res.code) {
+    codeLab.code = res.code; codeLab.seals = res.seals || []; codeLab.resumo = res.resumo || ''; codeLab.batidas = res.batidas || []; codeLab.provider = res.provider || '';
+    if (isAdjust) codeLab.ajuste = '';
+  }
+  codeLab.error = res.ok ? '' : (res.error || 'Falha ao gerar.');
+  renderDetail();
+}
+async function csAccept() {
+  const s = csScene();
+  if (!s || !codeLab.code) return;
+  const res = await api('/api/project/' + encodeURIComponent(currentSlug) + '/code-scene/accept', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scene: { start: s.start, end: s.end }, code: codeLab.code })
+  });
+  if (!res.ok) { codeLab.error = res.error || 'Código recusado.'; codeLab.seals = res.seals || codeLab.seals; renderDetail(); return; }
+  s.src = res.src; s.pedido = codeLab.pedido; s.receita = codeLab.receitaId || undefined; s.batidas = codeLab.batidas;
+  s.inspiracao = codeLab.inspiracaoSlug ? { slug: codeLab.inspiracaoSlug, autor: codeLab.inspiracaoAutor || '', fonte: 'awesome-opus5-5-videos' } : undefined;
+  if (currentDetail) currentDetail.codeScenes = { ...(currentDetail.codeScenes || {}), [res.src]: codeLab.code };
+  codeLab.key = csKeyFor(s);
+  scenesDirty = true;
+  await saveScenesNow();
+}
+
+// ---------- Grade de batidas na timeline ----------
+function beatTimes() { return currentDetail?.beatGrid?.times || []; }
+function snapDragTime(raw, dur) {
+  const times = beatTimes();
+  if (beatSnapEnabled && times.length) {
+    const tol = Math.max(0.15, dur * 0.006);
+    let best = null, bd = Infinity;
+    for (const b of times) { const d = Math.abs(b - raw); if (d < bd) { bd = d; best = b; } }
+    if (bd <= tol) return { t: best, beat: true };
+  }
+  let snapped = snapEnabled ? Math.round(raw * 2) / 2 : Math.round(raw * 20) / 20;
+  if (snapEnabled && Math.abs(raw - playheadSec) < dur * 0.015) snapped = playheadSec;
+  return { t: snapped, beat: false };
+}
+function toggleBeatSnap() { beatSnapEnabled = !beatSnapEnabled; renderDetail(); showToast(beatSnapEnabled ? 'Ímã nas batidas ligado.' : 'Ímã nas batidas desligado.'); }
+function renderBeatLane(dur) {
+  const g = currentDetail?.beatGrid;
+  if (!g || !g.times?.length) return `<div class="mt-lane cs-beat-lane"><span class="cs-hint" style="padding:0 8px">Sem batidas: transcreva a fala ou masterize com trilha.</span></div>`;
+  const fortes = new Map((g.fortes || []).map((f) => [Number(f.t).toFixed(2), f.word]));
+  const ticks = g.times.map((t) => {
+    const w = fortes.get(Number(t).toFixed(2));
+    return `<i class="${w ? 'strong' : ''}" style="left:${(t / dur) * 100}%" title="${t.toFixed(2)}s${w ? ' · ' + escHtml(w) : ''}" onclick="seekTo(${t},true)"></i>`;
+  }).join('');
+  const labels = (g.fortes || []).map((f) => `<span class="cs-beat-word" style="left:${(f.t / dur) * 100}%" onclick="seekTo(${f.t},true)">${escHtml(f.word)}</span>`).join('');
+  return `<div class="mt-lane cs-beat-lane">${ticks}${labels}</div>`;
+}
+function beatLaneLabel() {
+  const g = currentDetail?.beatGrid;
+  const src = g?.source === 'musica' ? `${g.bpm} BPM` : 'fala';
+  return `<button type="button" class="mt-eye cs-magnet ${beatSnapEnabled ? 'on' : ''}" onclick="toggleBeatSnap()" title="Ímã: cortes e zooms grudam na batida mais próxima">🧲</button> <span>Batidas</span><span class="mt-sub">${escHtml(src)}</span>`;
+}
+// Encaixa cortes e zooms na batida mais próxima (até 0,3 s), mantendo cenas com pelo menos 0,5 s.
+function snapAllToBeats() {
+  const times = beatTimes();
+  if (!times.length) { showToast('Sem grade de batidas neste projeto.'); return; }
+  const near = (t) => { let best = t, bd = 0.3; for (const b of times) { const d = Math.abs(b - t); if (d < bd) { bd = d; best = b; } } return Number(best.toFixed(3)); };
+  let moved = 0;
+  for (let i = 0; i < draftScenes.length - 1; i++) {
+    const cut = Number(draftScenes[i].end);
+    const t = near(cut);
+    if (t !== cut && t - Number(draftScenes[i].start) >= 0.5 && Number(draftScenes[i + 1].end) - t >= 0.5) { draftScenes[i].end = t; draftScenes[i + 1].start = t; moved++; }
+  }
+  draftPunchIns.forEach((p) => { const t = near(Number(p.at)); if (t !== Number(p.at)) { p.at = t; moved++; } });
+  if (moved) { scenesDirty = true; renderDetail(); }
+  showToast(moved ? `${moved} corte(s) e zoom(s) encaixados. Salve para aplicar.` : 'Tudo já está na batida.');
+}
+
+// ---------- Galeria de inspirações (catálogo aberto de vídeos feitos com o Opus 5.5) ----------
+let inspState = { q: '', categoria: '', so2d: false, offset: 0, data: null, itens: [], loading: false, syncing: false, selected: null, error: '' };
+
+async function inspLoad(reset = true) {
+  if (inspState.loading) return;
+  inspState.loading = true;
+  if (reset) { inspState.offset = 0; inspState.itens = []; }
+  const qs = new URLSearchParams({ q: inspState.q, categoria: inspState.categoria, so2d: inspState.so2d ? '1' : '0', offset: String(inspState.offset), limit: '24' });
+  try {
+    const res = await api('/api/inspiracoes?' + qs.toString());
+    inspState.data = res;
+    inspState.itens = reset ? res.itens : inspState.itens.concat(res.itens);
+    inspState.error = '';
+  } catch (e) { inspState.error = String(e.message || e); }
+  inspState.loading = false;
+  renderActiveView();
+}
+async function inspSync() {
+  inspState.syncing = true; inspState.error = ''; renderActiveView();
+  const res = await api('/api/inspiracoes/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch((e) => ({ ok: false, error: String(e.message || e) }));
+  inspState.syncing = false;
+  if (!res.ok) { inspState.error = res.error || 'Falha ao baixar o catálogo.'; renderActiveView(); return; }
+  showToast(`Catálogo baixado: ${res.total} vídeos.`);
+  inspLoad(true);
+}
+function inspMore() { inspState.offset += 24; inspLoad(false); }
+function inspSetCategory(c) { inspState.categoria = c; inspLoad(true); }
+function inspToggle2d(v) { inspState.so2d = v; inspLoad(true); }
+async function inspSelect(slug) {
+  if (inspState.selected?.slug === slug) { inspState.selected = null; renderActiveView(); return; }
+  const item = await api('/api/inspiracoes/item/' + encodeURIComponent(slug));
+  inspState.selected = item?.slug ? item : null;
+  renderActiveView();
+  document.querySelector('.insp-detail')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function inspUse() {
+  const it = inspState.selected;
+  if (!it) return;
+  codeLab.inspiracaoSlug = it.slug;
+  codeLab.inspiracaoAutor = it.autor;
+  codeLab.galeria = 'receitas';
+  renderDetail();
+  showToast('Inspiração escolhida: @' + it.autor + '. Agora clique em Criar com IA.');
+  document.getElementById('csPedido')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+// Atalho: transforma a cena sob o cursor em "Sob medida" e abre a aba de inspirações.
+function openInspirations(sceneIdx = null) {
+  const idx = sceneIdx != null ? sceneIdx : Math.max(0, draftScenes.findIndex((sc) => playheadSec >= Number(sc.start) && playheadSec < Number(sc.end)));
+  const cur = draftScenes[idx];
+  if (!cur) { showToast('Crie uma cena primeiro.'); return; }
+  if (cur.type !== 'codigo') { draftScenes[idx] = makeDefaultScene('codigo', Number(cur.start), Number(cur.end)); scenesDirty = true; }
+  selectedSceneIdx = idx; activeTab = 'scenes'; leftMode = 'inspector';
+  codeLab.key = '';
+  renderDetail();
+  setCodeGallery('inspiracoes');
+  setTimeout(() => document.querySelector('.cs-head')?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50);
+}
+function inspClear() { codeLab.inspiracaoSlug = ''; codeLab.inspiracaoAutor = ''; renderDetail(); }
+function setCodeGallery(g) {
+  codeLab.galeria = g;
+  if (g === 'inspiracoes' && !inspState.data && !inspState.loading) inspLoad(true);
+  renderDetail();
+}
+
+// Prévia animada quando existir; se a Skillry não tiver, cai no pôster do vídeo.
+function inspImg(it, lazy) {
+  const first = safeHref(it.preview) || safeHref(it.poster);
+  if (!first) return '<div class="insp-noimg">sem prévia</div>';
+  const fb = it.preview && it.poster ? safeHref(it.poster) : '';
+  return `<img src="${first}" ${fb ? `data-fb="${fb}" onerror="if(this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb='';}else{this.replaceWith(Object.assign(document.createElement('div'),{className:'insp-noimg',textContent:'sem prévia'}));}"` : ''} alt="Prévia do vídeo de @${escHtml(it.autor)}" ${lazy ? 'loading="lazy"' : ''} referrerpolicy="no-referrer">`;
+}
+const safeHref = (u) => (/^https:\/\/(x\.com|twitter\.com|skillry\.dev|media\.skillry\.dev|github\.com)\//.test(String(u || '')) ? escHtml(u) : '');
+
+function renderInspirations() {
+  const d = inspState.data;
+  if (inspState.loading && !d) return '<div class="empty" style="padding:14px">Carregando inspirações...</div>';
+  if (d && !d.disponivel) {
+    return `<div class="insp-empty">
+      <p><b>Catálogo de inspirações</b>: cerca de 700 vídeos feitos pedindo ao Opus 5.5 que escrevesse a animação em código, com o prompt de cada um. A IA usa o estilo e o movimento da inspiração escolhida e recria tudo com a paleta da sua marca e a fala desta cena.</p>
+      <p class="cs-hint">Fonte: github.com/yihui-dev/awesome-opus5-5-videos (licença MIT). As prévias ficam hospedadas na Skillry e cada card leva ao post do autor.</p>
+      <button type="button" class="primary sm" onclick="inspSync()" ${inspState.syncing ? 'disabled' : ''}>${inspState.syncing ? '<span class="spinner"></span> Baixando...' : 'Baixar catálogo (cerca de 800 KB do GitHub)'}</button>
+      ${inspState.error ? `<p class="cs-error">${escHtml(inspState.error)}</p>` : ''}
+    </div>`;
+  }
+  const cats = d?.categorias || {};
+  const chips = [['', 'Todos'], ...Object.entries(cats)].map(([k, l]) => `<button type="button" class="cmd-chip ${inspState.categoria === k ? 'active' : ''}" onclick="inspSetCategory('${k}')">${escHtml(l)}</button>`).join('');
+  const cards = inspState.itens.map((it) => `
+    <button type="button" class="insp-card ${inspState.selected?.slug === it.slug ? 'active' : ''} ${codeLab.inspiracaoSlug === it.slug ? 'chosen' : ''}" onclick="inspSelect('${escHtml(it.slug)}')" title="${escHtml(it.resumo)}">
+      ${inspImg(it, true)}
+      <span class="insp-meta"><b>@${escHtml(it.autor)}</b><span>${escHtml((cats[it.categoria] || it.categoria))}${it.tecnicas.length ? ' · ' + escHtml(it.tecnicas.slice(0, 2).join(', ')) : ''}</span></span>
+      ${it.parcial.length ? `<span class="insp-badge" title="O original usa ${escHtml(it.parcial.join(', '))}; a cena recria o efeito em 2D.">parcial</span>` : ''}
+    </button>`).join('');
+  const sel = inspState.selected;
+  const detail = sel ? `<div class="insp-detail">
+      ${inspImg(sel, false)}
+      <div class="insp-detail-body">
+        <div class="insp-detail-head"><b>@${escHtml(sel.autor)}</b>${sel.titulo ? ' · ' + escHtml(sel.titulo) : ''}</div>
+        <div class="cs-hint">${escHtml(cats[sel.categoria] || sel.categoria)} · ${escHtml(sel.tecnicas.join(', ') || 'n/d')}${sel.promptParcial ? ' · prompt incompleto' : ''}</div>
+        ${sel.parcial.length ? `<p class="insp-warn">O original usa ${escHtml(sel.parcial.join(', '))}. A cena sob medida desenha em canvas 2D e vai recriar o efeito com formas, sem imagens externas nem som.</p>` : ''}
+        <details><summary>Prompt original (em inglês)</summary><pre>${escHtml(sel.prompt)}</pre></details>
+        <div class="btn-row">
+          ${appView === 'home'
+            ? `<button type="button" class="primary sm" onclick="createPickInspiration('${escHtml(sel.slug)}','${escHtml(sel.autor)}')">Escolher este estilo</button>`
+            : `<button type="button" class="primary sm" onclick="inspUse()">${codeLab.inspiracaoSlug === sel.slug ? 'Inspiração escolhida' : 'Usar como inspiração'}</button>`}
+          ${safeHref(sel.postUrl) ? `<a class="btn-link" href="${safeHref(sel.postUrl)}" target="_blank" rel="noopener noreferrer">Post do autor</a>` : ''}
+          ${safeHref(sel.skillryUrl) ? `<a class="btn-link" href="${safeHref(sel.skillryUrl)}" target="_blank" rel="noopener noreferrer">Ver na Skillry</a>` : ''}
+        </div>
+      </div>
+    </div>` : '';
+  return `<div class="insp">
+    <div class="insp-bar">
+      <input type="search" value="${escHtml(inspState.q)}" placeholder="Buscar: papel, partículas, gráfico, lousa..." oninput="inspState.q=this.value" onkeydown="if(event.key==='Enter')inspLoad(true)">
+      <button type="button" class="sm" onclick="inspLoad(true)">Buscar</button>
+    </div>
+    <div class="insp-chips">${chips}<label class="cs-hint insp-2d"><input type="checkbox" ${inspState.so2d ? 'checked' : ''} onchange="inspToggle2d(this.checked)"> Só o que o 2D recria por inteiro</label></div>
+    <div class="cs-hint">${d ? `${d.total} vídeo(s)` : ''}${inspState.loading ? ' · carregando...' : ''}</div>
+    ${detail}
+    <div class="insp-grid">${cards || '<p class="cs-hint">Nada encontrado. Tente outro termo.</p>'}</div>
+    ${d && inspState.itens.length < d.total ? `<button type="button" class="sm" onclick="inspMore()" ${inspState.loading ? 'disabled' : ''}>Mostrar mais</button>` : ''}
+    <p class="cs-hint">Prévias e prompts: <a href="https://github.com/yihui-dev/awesome-opus5-5-videos" target="_blank" rel="noopener noreferrer">awesome-opus5-5-videos</a> (MIT). Os vídeos pertencem aos autores; a IA usa só o estilo e o movimento como referência.</p>
+  </div>`;
 }
 
 loadDoctor();

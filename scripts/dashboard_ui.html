@@ -26,8 +26,8 @@
       Dublo
     </h1>
     <nav class="nav-pills" aria-label="Navegação principal">
-      <button type="button" id="navHome" class="nav-pill active" onclick="setAppView('home')">Início</button>
-      <button type="button" id="navClone" class="nav-pill clone-accent" onclick="setAppView('clone')">Clonar Vídeo</button>
+      <button type="button" id="navHome" class="nav-pill active" onclick="setAppView('home')">Criar vídeo</button>
+      <button type="button" id="navClone" class="nav-pill" onclick="setAppView('clone')">Clonar Vídeo</button>
       <button type="button" id="navLibrary" class="nav-pill" onclick="setAppView('library')">Biblioteca</button>
       <button type="button" id="navVoiceBrand" class="nav-pill" onclick="setAppView('voicebrand')">Cadastro por Voz</button>
       <button type="button" id="navEditor" class="nav-pill" onclick="setAppView('editor')">Editor</button>
@@ -39,7 +39,7 @@
       <span class="status-dot"></span> Verificando ambiente
     </button>
     <a class="btn-link" href="http://localhost:4567" target="_blank" rel="noopener">Studio (:4567)</a>
-    <button type="button" class="primary" onclick="openNewModal()">+ Novo Vídeo</button>
+    <button type="button" class="primary" onclick="setAppView('home')">+ Novo Vídeo</button>
   </div>
 </header>
 
@@ -48,7 +48,7 @@
     <div class="sb-shortcuts">
       <button type="button" id="sbBtnHome" class="sb-nav-btn active" onclick="setAppView('home')">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5L12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
-        Central de criação
+        Criar vídeo
       </button>
       <button type="button" id="sbBtnClone" class="sb-nav-btn clone-nav" onclick="setAppView('clone')">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M5 16H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1"/></svg>

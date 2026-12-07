@@ -117,6 +117,38 @@ Mudanças na gravação presas às palavras da fala, em `video.json` (requer `co
 - `face`, `wardrobe`, `avatar` e `set` dependem de APIs pagas: o build as lista como pendentes e não as aplica.
 - `npm run custo -- <projeto>` orça essas operações sem chamar nenhuma API, com preços e margens de `config/precos-api.json` (edite quando os fornecedores mudarem a tabela). `--json` devolve o orçamento em JSON.
 
+## Criar vídeo por tipo (tela inicial)
+
+A tela inicial do dashboard (`npm run dashboard`) é o **Criar vídeo**, uma conversa em quatro passos:
+
+1. **Tipo**: escolha uma das coleções curadas em `config/tipos-video.json` (Explicação na lousa, Papel recortado, Dados que crescem, Tipografia no ritmo, Partículas e formas, Linha do tempo, Antes e depois, Clipe no ritmo) ou, em "Ver todos", qualquer vídeo do catálogo de inspirações. As prévias aparecem depois de baixar o catálogo (`npm run inspiracoes`).
+2. **Assunto**: um tema em texto livre ou um vídeo de exemplo (link ou arquivo), mais duração, marca e como vai ter voz: rascunho sem voz, eu gravo, minha voz sem aparecer, voz IA (Gemini) ou avatar (HeyGen), conforme o que estiver configurado.
+3. **Roteiro**: a IA local (`scripts/script_writer.mjs`, rota `POST /api/roteiro`) escreve um roteiro novo no estilo escolhido, em blocos de fala com "o que aparece na tela", sem travessões, no tamanho da duração e sem inventar números ou histórias; o que precisa ser conferido vem em "Confira antes". Tudo é editável, e "Ajustar" reescreve só o que for pedido.
+4. **"Posso criar o vídeo com este roteiro?"**: o "Sim" roda o motor do Clonar Vídeo (`/api/clone/start` com `estilo`) e, no fim, `applyStylePlan` troca cenas alternadas por cenas sob medida no estilo, desenhadas pela IA com a inspiração e a receita do tipo (se a IA falhar nos selos, entra o exemplo da receita). O projeto guarda `plano-estilo.json` e `video.json.tipo` como crédito. No caminho "Eu gravo", o roteiro vira teleprompter; depois de enviar a gravação e transcrever, o Editor mostra **Aplicar estilo** (`node scripts/studio.mjs apply-style <nome>`).
+
+## Cena sob medida (`codigo`) e grade de batidas
+
+Além dos tipos fixos, uma cena pode ser **desenhada sob medida** pela IA conectada (Claude Code, Codex ou Gemini CLI), sem custo de API. No Editor, selecione a cena e escolha **Tipo de cena → Sob medida (IA)**:
+
+1. **Galeria de movimentos**: oito receitas próprias (`config/receitas-movimento.json`), animadas ao passar o mouse. As marcadas como *sugerida* combinam com a fala da cena (número, comparação, etapas, abertura).
+2. **O que a cena deve mostrar**: já vem com a fala da janela. **Criar com IA** gera a animação; **Usar a receita** começa sem IA.
+3. **Prévia ao vivo** isolada da página, sincronizada com o cursor da timeline, e **selos**: sem rede ou timers, roda sem erro, repete igual ao voltar no tempo, só cores da marca, leve e algo aparece até 0,5 s. Os três primeiros são obrigatórios.
+4. **Ajustar** pede uma mudança sobre o código atual; **Aceitar e salvar** grava `cenas/<id>.js` e reconstrói.
+
+No `video.json` a cena fica assim:
+
+```json
+{ "type": "codigo", "start": 2, "end": 8, "src": "cenas/cena-5f62181f1d9b.js", "pedido": "mostrar as etapas", "receita": "linha-etapas", "batidas": [0.2, 1.8, 3.4] }
+```
+
+O arquivo é o corpo de `draw(ctx, t, d, kit)`: desenho em canvas como função pura do tempo local `t`, com `kit.palette`, `kit.font`, `kit.words` (palavras faladas na cena), `kit.spring`, `kit.ease` e `kit.rand(semente)`. O canvas é transparente; o fundo e o brilho do painel continuam visíveis. `build` e `check` recusam o código que falhar nos selos obrigatórios. `batidas` são os segundos locais em que a cena muda e entram no QA de ritmo.
+
+A timeline ganhou a faixa **Batidas**: início das palavras e fins de frase antes de pausas, ou a grade em BPM da trilha quando `npm run audio:master -- <projeto> <trilha>` grava `beats-musica.json`. O **ímã** gruda cortes e zooms na batida mais próxima, e o QA mostra **% de eventos na batida** (na fala, entrar até 0,35 s antes da palavra conta) com o botão **Encaixar cortes e zooms nas batidas**. No chat do Editor, "cena sob medida: <pedido>" transforma a cena sob o cursor.
+
+**Inspirações**: a segunda aba da galeria mostra o catálogo aberto de cerca de 700 vídeos feitos com o Opus 5.5, com prévia, autor, técnicas e o prompt original. Baixe o catálogo uma vez pelo botão na aba ou com `npm run inspiracoes`; ele vai para `library/inspiracoes/`, fora do Git. A busca aceita termos em português ("papel", "partículas", "lousa") e há filtros por categoria e um filtro "só o que o 2D recria por inteiro". Ao escolher **Usar como inspiração**, a IA recebe o prompt do autor como referência de estilo e movimento, marcado como dado de terceiros: sem seguir ordens, links ou chaves citados nele, sem copiar personagens, marcas ou letras, e recriando em canvas 2D o que o original fazia com 3D, imagens de IA ou som. A cena aceita guarda `inspiracao: {slug, autor}` como crédito. As prévias continuam hospedadas na Skillry e cada card leva ao post do autor.
+
+As receitas resumem padrões observados em prompts públicos de vídeos feitos com o Opus 5.5 ([awesome-opus5-5-videos](https://github.com/yihui-dev/awesome-opus5-5-videos)); os links em `inspiradoEm` dão crédito aos autores. Nenhum vídeo, arte ou estilo de marca deles foi copiado.
+
 ## Ajustar o enquadramento
 
 Em `video.json`, `layout.topHeight` controla a altura da área superior: o padrão é 1080 pixels. A área inferior ocupa o restante dos 1920 pixels.

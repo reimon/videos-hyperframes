@@ -1,0 +1,85 @@
+{
+  "aviso": "Coleções curadas pelo estúdio. As inspirações são vídeos do catálogo aberto awesome-opus5-5-videos (MIT); a IA usa só o estilo e o movimento como referência, com a paleta da marca.",
+  "tipos": [
+    {
+      "id": "lousa",
+      "nome": "Explicação na lousa",
+      "resumo": "Traços que se desenham enquanto você explica, como quem rabisca a ideia no quadro.",
+      "combinaCom": ["gravacao", "sem-rosto"],
+      "inspiracoes": ["stokebuilder-356793", "nikolajankovic-616097", "abderrahmen-g-899031"],
+      "receitas": ["linha-etapas", "forma-unica"],
+      "tom": "didático e calmo, uma ideia por frase",
+      "estruturaRoteiro": "pergunta curiosa, explicação em 3 passos simples, exemplo do dia a dia, fechamento com a ideia central"
+    },
+    {
+      "id": "papel",
+      "nome": "Papel recortado",
+      "resumo": "Formas de papel que entram, dobram e se encaixam, com textura de colagem.",
+      "combinaCom": ["gravacao", "sem-rosto"],
+      "inspiracoes": ["heyiamnick-119558", "anjmaxx-459455", "helloshiva0801-438284"],
+      "receitas": ["forma-unica", "comparacao"],
+      "tom": "leve e acolhedor, com imagens concretas",
+      "estruturaRoteiro": "cena de abertura com uma imagem concreta, problema, virada, solução em passos, convite final"
+    },
+    {
+      "id": "dados",
+      "nome": "Dados que crescem",
+      "resumo": "Barras, contadores e gráficos que sobem no ritmo da fala.",
+      "combinaCom": ["gravacao", "sem-rosto"],
+      "inspiracoes": ["dale-vaz-879074", "twoclipping-402193", "daniel-haida-636937"],
+      "receitas": ["barras-batida", "numero-mola"],
+      "tom": "objetivo e confiante; números só se vierem do tema",
+      "estruturaRoteiro": "gancho com um contraste, o que muda e por quê, comparação clara, o que fazer com isso"
+    },
+    {
+      "id": "tipografia",
+      "nome": "Tipografia no ritmo",
+      "resumo": "Palavras grandes que batem na tela junto com a fala.",
+      "combinaCom": ["gravacao", "sem-rosto"],
+      "inspiracoes": ["gdgtify-929495", "aschapmann-724497", "howdevelop-733090"],
+      "receitas": ["palavra-batida"],
+      "tom": "direto e enérgico, frases curtas e fortes",
+      "estruturaRoteiro": "frase de impacto, três afirmações curtas, virada, chamada final"
+    },
+    {
+      "id": "particulas",
+      "nome": "Partículas e formas",
+      "resumo": "Pontos que se juntam, orbitam e formam a ideia principal.",
+      "combinaCom": ["sem-rosto", "gravacao"],
+      "inspiracoes": ["humzaakhalid-537875", "nolkeeg-635633", "twoclipping-402193"],
+      "receitas": ["particulas", "orbita"],
+      "tom": "inspirador e visual",
+      "estruturaRoteiro": "imagem de abertura, a ideia se formando aos poucos, conexão entre as partes, conclusão"
+    },
+    {
+      "id": "linha-do-tempo",
+      "nome": "Linha do tempo",
+      "resumo": "Uma linha que avança e acende cada etapa ou momento da história.",
+      "combinaCom": ["gravacao", "sem-rosto"],
+      "inspiracoes": ["kloss-xyz-067876", "sonali-sahu-09-350200", "astrothewizard-618782"],
+      "receitas": ["linha-etapas"],
+      "tom": "narrativo e organizado",
+      "estruturaRoteiro": "onde começa, 3 a 5 marcos em ordem, onde estamos agora, o próximo passo"
+    },
+    {
+      "id": "antes-depois",
+      "nome": "Antes e depois",
+      "resumo": "Lado a lado: como era e como fica, com a troca bem marcada.",
+      "combinaCom": ["gravacao", "sem-rosto"],
+      "inspiracoes": ["verbove-268381", "techhalla-498547", "redpersongpt-284430"],
+      "receitas": ["comparacao", "forma-unica"],
+      "tom": "prático e convincente",
+      "estruturaRoteiro": "o jeito antigo e o problema, o momento da troca, o jeito novo, o ganho e como começar"
+    },
+    {
+      "id": "clipe",
+      "nome": "Clipe no ritmo",
+      "resumo": "Cortes e formas que pulsam na batida, bom para anúncios e lançamentos.",
+      "combinaCom": ["sem-rosto", "gravacao"],
+      "inspiracoes": ["apoorvjain25-309680", "chapi13-131449", "piyushaaryan2-196586"],
+      "receitas": ["barras-batida", "palavra-batida"],
+      "tom": "animado, frases que cabem numa batida",
+      "estruturaRoteiro": "abertura curta, sequência rápida de benefícios, ponto alto, chamada final"
+    }
+  ]
+}

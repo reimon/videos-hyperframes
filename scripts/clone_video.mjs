@@ -865,8 +865,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       process.exit(1);
     }
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    createClonedProject(ROOT, cfg, (msg) => console.log(msg))
-      .then((res) => {
+    const log = (msg) => console.log(msg);
+    // Com plano de estilo, a montagem base não é o fim: o 100% fica para depois das cenas no estilo.
+    const baseLog = cfg.estilo?.tipo ? (msg) => log(String(msg).replace(/\((?:9\d|100)%\)/, '(84%)')) : log;
+    createClonedProject(ROOT, cfg, baseLog)
+      .then(async (res) => {
+        // "Criar vídeo": aplica o plano de estilo (tipo escolhido + roteiro aprovado) ao projeto montado.
+        if (cfg.estilo?.tipo && res?.ok && res.slug) {
+          const dest = path.join(ROOT, 'videos', res.slug);
+          const { applyStylePlan } = await import('./script_writer.mjs');
+          log(`Desenhando cenas no estilo ${cfg.estilo.tipo.nome} (85%)...`);
+          const st = await applyStylePlan(dest, { root: ROOT, plano: { ...cfg.estilo, semPessoa: cfg.mode !== 'avatar' }, providerId: String(cfg.aiProviderId ?? ''), log });
+          build(dest);
+          recordBuildState(dest);
+          res.estilo = st;
+          log(`Vídeo no estilo ${cfg.estilo.tipo.nome} pronto: ${st.trocadas} cenas sob medida (${st.viaIa} desenhadas pela IA) (100%)`);
+        }
         console.log('CLONE_RESULT=' + JSON.stringify(res));
         fs.rmSync(cfgPath, { force: true });
         if (cfg.uploadedAudioPath && cfg.uploadedAudioPath.includes('clone-inbox')) {

@@ -1,0 +1,160 @@
+{
+  "versao": 1,
+  "aviso": "Receitas escritas para este estúdio. As regras resumem padrões observados em prompts públicos de vídeos feitos com o Opus 5.5 (github.com/yihui-dev/awesome-opus5-5-videos); os links em inspiradoEm dão crédito aos autores. Nenhum vídeo, arte ou estilo de marca deles foi copiado.",
+  "receitas": [
+    {
+      "id": "forma-unica",
+      "nome": "Forma única que se transforma",
+      "resumo": "Um só bloco muda de tamanho, raio e cor a cada palavra, sem cortes.",
+      "quandoUsar": [
+        "gancho",
+        "conceito",
+        "enfase"
+      ],
+      "regras": [
+        "Um único elemento principal na tela inteira; ele nunca some nem é cortado, só se transforma.",
+        "Cada mudança de forma, cor ou texto começa exatamente no tempo de uma palavra falada.",
+        "Transições com kit.spring e leve passada do ponto; nada de fade puro.",
+        "O texto dentro da forma é a palavra falada, curta, que cabe na forma."
+      ],
+      "inspiradoEm": [
+        "https://x.com/verbove/status/2103483957266268381"
+      ],
+      "exemplo": "const p = kit.palette, W = kit.w, H = kit.h;\nconst ws = kit.words.length ? kit.words : [{ word: 'uma', t: 0.2 }, { word: 'forma', t: 1.1 }, { word: 'muda', t: 2 }, { word: 'sempre', t: 2.9 }];\nlet k = 0;\nfor (let i = 0; i < ws.length; i++) if (ws[i].t <= t) k = i;\nconst since = t - ws[k].t;\nconst s = kit.spring(since, 2.4, 0.5);\nconst formas = [[520, 300, 150], [300, 300, 40], [720, 220, 110], [420, 420, 210]];\nconst a = formas[(k + formas.length - 1) % formas.length], b = formas[k % formas.length];\nconst w = kit.lerp(a[0], b[0], s), h = kit.lerp(a[1], b[1], s);\nconst r = Math.max(0, Math.min(kit.lerp(a[2], b[2], s), w / 2, h / 2));\nconst entrada = kit.spring(t, 2, 0.6);\nctx.save();\nctx.translate(W / 2, H / 2);\nctx.scale(entrada, entrada);\nctx.fillStyle = k % 2 ? p.destaque : p.apoio;\nctx.beginPath(); ctx.roundRect(-w / 2, -h / 2, w, h, r); ctx.fill();\nconst txt = String(ws[k].word).replace(/[.,!?;:]+$/, '');\nlet size = 96;\nctx.font = kit.font(size);\nwhile (ctx.measureText(txt).width > w - 60 && size > 28) { size -= 4; ctx.font = kit.font(size); }\nctx.fillStyle = p.fundo; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';\nctx.globalAlpha = kit.progress(since, 0.05, 0.25);\nctx.fillText(txt, 0, 0);\nctx.restore();\n"
+    },
+    {
+      "id": "palavra-batida",
+      "nome": "Palavra que bate no ritmo",
+      "resumo": "Uma palavra grande por vez, com escala de mola e sublinhado no tempo da fala.",
+      "quandoUsar": [
+        "gancho",
+        "enfase",
+        "cta"
+      ],
+      "regras": [
+        "Uma palavra por vez, em caixa alta, ocupando quase a largura toda.",
+        "Cada palavra entra no seu tempo falado com escala de mola (0,7 para 1).",
+        "Um sublinhado na cor de destaque cresce logo depois da entrada.",
+        "No máximo 4 palavras na cena; escolha as mais fortes da fala."
+      ],
+      "inspiradoEm": [
+        "https://x.com/techhalla/status/2103411244468498547"
+      ],
+      "exemplo": "const p = kit.palette, W = kit.w, H = kit.h;\nconst ws = kit.words.length ? kit.words : [{ word: 'uma', t: 0.1 }, { word: 'palavra', t: 0.6 }, { word: 'por', t: 1.1 }, { word: 'batida', t: 1.5 }];\nconst atual = ws.filter((w) => w.t <= t).pop() || ws[0];\nconst since = t - atual.t;\nconst s = kit.spring(since, 3, 0.45);\nconst txt = atual.word.replace(/[.,!?;:]+$/, '').toUpperCase();\nctx.textAlign = 'center'; ctx.textBaseline = 'middle';\nlet size = 190;\nctx.font = kit.font(size);\nwhile (ctx.measureText(txt).width > W - 80 && size > 40) { size -= 6; ctx.font = kit.font(size); }\nconst largura = ctx.measureText(txt).width;\nctx.save();\nctx.translate(W / 2, H / 2);\nctx.scale(0.7 + 0.3 * s, 0.7 + 0.3 * s);\nctx.globalAlpha = kit.clamp(s * 1.4);\nctx.fillStyle = p.texto;\nctx.fillText(txt, 0, 0);\nctx.fillStyle = p.destaque;\nctx.fillRect(-largura / 2, size * 0.55, largura * kit.ease.out(kit.progress(since, 0.08, 0.4)), 12);\nctx.restore();\n"
+    },
+    {
+      "id": "linha-etapas",
+      "nome": "Linha do tempo desenhada",
+      "resumo": "Uma linha se desenha e cada etapa acende quando é dita.",
+      "quandoUsar": [
+        "processo",
+        "etapas",
+        "lista"
+      ],
+      "regras": [
+        "Uma linha contínua atravessa a tela e se desenha do início ao fim da explicação.",
+        "Cada etapa é um ponto que nasce com mola no tempo em que a etapa é falada.",
+        "A etapa atual fica na cor de destaque; as anteriores ficam na cor de apoio.",
+        "Rótulos curtos (1 ou 2 palavras), alternando acima e abaixo da linha."
+      ],
+      "inspiradoEm": [
+        "https://x.com/Ror_Fly/status/2102853258582880547"
+      ],
+      "exemplo": "const p = kit.palette, W = kit.w, H = kit.h;\nconst fortes = kit.words.filter((w) => w.word.replace(/[^\\p{L}\\p{N}]/gu, '').length >= 4).slice(0, 4);\nconst etapas = fortes.length >= 2 ? fortes : [{ word: 'ideia', t: 0.3 }, { word: 'teste', t: 1.1 }, { word: 'ajuste', t: 1.9 }, { word: 'entrega', t: 2.7 }];\nconst n = etapas.length, x0 = 90, x1 = W - 90, y = H / 2;\nconst pr = kit.ease.inOut(kit.progress(t, Math.max(0, etapas[0].t - 0.3), etapas[n - 1].t + 0.4));\nctx.lineWidth = 8; ctx.lineCap = 'round';\nctx.strokeStyle = kit.alpha(p.apoio, 0.25);\nctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();\nctx.strokeStyle = p.destaque;\nctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(kit.lerp(x0, x1, pr), y); ctx.stroke();\nctx.textAlign = 'center'; ctx.textBaseline = 'middle';\netapas.forEach((e, i) => {\n  const x = kit.lerp(x0, x1, n === 1 ? 0.5 : i / (n - 1));\n  const s = kit.spring(t - e.t, 2.6, 0.5);\n  const ativo = t >= e.t && (i === n - 1 || t < etapas[i + 1].t);\n  ctx.fillStyle = ativo ? p.destaque : p.apoio;\n  ctx.beginPath(); ctx.arc(x, y, Math.max(0, 26 * s), 0, Math.PI * 2); ctx.fill();\n  ctx.globalAlpha = kit.clamp(s);\n  ctx.fillStyle = ativo ? p.texto : kit.alpha(p.texto, 0.6);\n  ctx.font = kit.font(ativo ? 44 : 34, 750);\n  ctx.fillText(e.word.replace(/[.,!?;:]+$/, ''), x, i % 2 ? y + 90 : y - 80);\n  ctx.globalAlpha = 1;\n});\n"
+    },
+    {
+      "id": "numero-mola",
+      "nome": "Número com anel de progresso",
+      "resumo": "Um número sobe até o valor dito, com anel que se completa.",
+      "quandoUsar": [
+        "numero",
+        "dado",
+        "resultado"
+      ],
+      "regras": [
+        "Use somente um número que foi falado nesta cena; nunca invente valores.",
+        "O número conta do zero ao valor com mola suave e termina parado no valor exato.",
+        "Um anel na cor de destaque completa junto com o número.",
+        "Se não houver número na fala, troque por outra receita."
+      ],
+      "inspiradoEm": [],
+      "exemplo": "const p = kit.palette, W = kit.w, H = kit.h;\nconst comNumero = kit.words.find((w) => /\\d/.test(w.word));\nconst alvoTxt = comNumero || { word: '100%', t: 0.3 };\nconst m = /(\\d+(?:[.,]\\d+)?)/.exec(alvoTxt.word);\nconst alvo = m ? Number(m[1].replace(',', '.')) : 100;\nconst sufixo = alvoTxt.word.replace(/^.*?\\d+(?:[.,]\\d+)?/, '').replace(/[.,!?;:]+$/, '');\nconst t0 = Math.max(0, alvoTxt.t - 0.4);\nconst s = kit.spring(t - t0, 1.1, 0.75);\nconst cx = W / 2, cy = H / 2, raio = Math.min(W, H) * 0.34;\nctx.lineWidth = 26; ctx.lineCap = 'round';\nctx.strokeStyle = kit.alpha(p.apoio, 0.25);\nctx.beginPath(); ctx.arc(cx, cy, raio, 0, Math.PI * 2); ctx.stroke();\nctx.strokeStyle = p.destaque;\nctx.beginPath(); ctx.arc(cx, cy, raio, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * kit.clamp(s)); ctx.stroke();\nconst casas = m && /[.,]/.test(m[1]) ? 1 : 0;\nctx.fillStyle = p.texto; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';\nctx.font = kit.font(160);\nctx.fillText((alvo * kit.clamp(s)).toFixed(casas).replace('.', ',') + sufixo, cx, cy);\n"
+    },
+    {
+      "id": "comparacao",
+      "nome": "Comparação lado a lado",
+      "resumo": "Duas colunas crescem em tempos diferentes para mostrar antes e depois.",
+      "quandoUsar": [
+        "comparacao",
+        "antes-depois",
+        "troca"
+      ],
+      "regras": [
+        "Dois lados apenas, com rótulos curtos tirados da fala.",
+        "O segundo lado só cresce quando é falado, depois do primeiro.",
+        "Alturas proporcionais só se a fala der os valores; sem valores, use alturas qualitativas e não escreva números.",
+        "O lado vencedor usa a cor de destaque."
+      ],
+      "inspiradoEm": [],
+      "exemplo": "const p = kit.palette, W = kit.w, H = kit.h;\nconst lados = [{ rotulo: 'antes', valor: 0.35, t: 0.3, cor: p.apoio }, { rotulo: 'depois', valor: 0.85, t: 1.2, cor: p.destaque }];\nconst base = H - 170, alturaMax = H - 330, larg = 250;\nctx.strokeStyle = kit.alpha(p.apoio, 0.4); ctx.lineWidth = 3;\nctx.beginPath(); ctx.moveTo(80, base); ctx.lineTo(W - 80, base); ctx.stroke();\nctx.textAlign = 'center'; ctx.textBaseline = 'middle';\nlados.forEach((l, i) => {\n  const x = W / 2 + (i ? 1 : -1) * 190;\n  const s = Math.max(0, kit.spring(t - l.t, 1.6, 0.6));\n  const h = alturaMax * l.valor * s;\n  ctx.fillStyle = l.cor;\n  ctx.beginPath(); ctx.roundRect(x - larg / 2, base - h, larg, h, [22, 22, 0, 0]); ctx.fill();\n  ctx.globalAlpha = kit.progress(t, l.t, l.t + 0.3);\n  ctx.fillStyle = p.texto; ctx.font = kit.font(46, 750);\n  ctx.fillText(l.rotulo, x, base + 70);\n  ctx.globalAlpha = 1;\n});\n"
+    },
+    {
+      "id": "particulas",
+      "nome": "Partículas que se juntam",
+      "resumo": "Pontos espalhados convergem numa forma e revelam a palavra-chave.",
+      "quandoUsar": [
+        "abertura",
+        "transformacao",
+        "conclusao"
+      ],
+      "regras": [
+        "Partículas com posições de kit.rand(semente) criado dentro do draw.",
+        "Começam espalhadas e convergem para uma forma simples ao longo da cena.",
+        "A palavra-chave aparece no centro quando a forma se completa.",
+        "No máximo 200 partículas para manter o quadro leve."
+      ],
+      "inspiradoEm": [],
+      "exemplo": "const p = kit.palette, W = kit.w, H = kit.h, cx = W / 2, cy = H / 2;\nconst r = kit.rand(11), total = 140;\nconst junta = kit.ease.inOut(kit.progress(t, 0.2, Math.min(kit.d * 0.6, 2.4)));\nfor (let i = 0; i < total; i++) {\n  const sx = r() * W, sy = r() * H;\n  const ang = (i / total) * Math.PI * 2, raio = 230 + 30 * Math.sin(i * 1.7);\n  const tx = cx + Math.cos(ang) * raio, ty = cy + Math.sin(ang) * raio;\n  const deriva = Math.sin(t * 1.3 + i) * 8 * (1 - junta);\n  ctx.fillStyle = i % 5 === 0 ? p.destaque : kit.alpha(p.apoio, 0.8);\n  ctx.beginPath(); ctx.arc(kit.lerp(sx, tx, junta) + deriva, kit.lerp(sy, ty, junta), i % 5 === 0 ? 7 : 4, 0, Math.PI * 2); ctx.fill();\n}\nconst s = kit.spring(t - Math.min(2, kit.d * 0.55), 2, 0.6);\nconst palavra = kit.words.length ? kit.words[kit.words.length - 1].word.replace(/[.,!?;:]+$/, '') : 'juntos';\nctx.globalAlpha = kit.clamp(s);\nctx.fillStyle = p.texto; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';\nctx.font = kit.font(84);\nctx.fillText(palavra, cx, cy);\n"
+    },
+    {
+      "id": "barras-batida",
+      "nome": "Barras que crescem na batida",
+      "resumo": "Barras sobem uma a uma, cada uma presa a uma palavra.",
+      "quandoUsar": [
+        "dados",
+        "crescimento",
+        "ritmo"
+      ],
+      "regras": [
+        "Cada barra nasce no tempo de uma palavra falada, da esquerda para a direita.",
+        "A última barra usa a cor de destaque.",
+        "Sem rótulos numéricos se a fala não disser números.",
+        "Movimento de mola com leve passada do ponto, base fixa."
+      ],
+      "inspiradoEm": [
+        "https://x.com/jhylee95/status/2103604431627452427"
+      ],
+      "exemplo": "const p = kit.palette, W = kit.w, H = kit.h;\nconst passo = Math.max(1, Math.ceil(kit.words.length / 5));\nconst marcas = kit.words.length >= 3 ? kit.words.filter((w, i) => i % passo === 0).slice(0, 5) : [0.3, 0.8, 1.3, 1.8, 2.3].map((x) => ({ t: x }));\nconst n = marcas.length, vao = 26, bw = (W - 160 - vao * (n - 1)) / n, base = H - 120;\nmarcas.forEach((m, i) => {\n  const s = Math.max(0, kit.spring(t - m.t, 2.2, 0.55));\n  const h = (0.3 + 0.6 * ((i + 1) / n)) * (H - 260) * s;\n  const x = 80 + i * (bw + vao);\n  ctx.fillStyle = i === n - 1 ? p.destaque : kit.alpha(p.apoio, 0.85);\n  ctx.beginPath(); ctx.roundRect(x, base - h, bw, h, 16); ctx.fill();\n});\nctx.strokeStyle = kit.alpha(p.apoio, 0.4); ctx.lineWidth = 3;\nctx.beginPath(); ctx.moveTo(60, base); ctx.lineTo(W - 60, base); ctx.stroke();\n"
+    },
+    {
+      "id": "orbita",
+      "nome": "Ideias em órbita",
+      "resumo": "Um núcleo central e itens que entram em órbita quando são ditos.",
+      "quandoUsar": [
+        "lista",
+        "ecossistema",
+        "conceito"
+      ],
+      "regras": [
+        "Um núcleo no centro e de 3 a 5 itens ao redor, tirados da fala.",
+        "Cada item sai do centro para a órbita no tempo em que é falado.",
+        "Rotação lenta e contínua calculada só a partir de t.",
+        "Rótulos curtos acima de cada item."
+      ],
+      "inspiradoEm": [
+        "https://x.com/jake11moran/status/2103237884564414633"
+      ],
+      "exemplo": "const p = kit.palette, W = kit.w, H = kit.h, cx = W / 2, cy = H / 2;\nconst longas = kit.words.filter((w) => w.word.replace(/[^\\p{L}]/gu, '').length >= 5).slice(0, 5);\nconst lista = longas.length >= 3 ? longas : ['clareza', 'ritmo', 'marca', 'prova'].map((w, i) => ({ word: w, t: 0.4 + i * 0.5 }));\nconst sc = Math.max(0, kit.spring(t, 2, 0.6));\nctx.fillStyle = p.destaque;\nctx.beginPath(); ctx.arc(cx, cy, 90 * sc, 0, Math.PI * 2); ctx.fill();\nctx.textAlign = 'center'; ctx.textBaseline = 'middle';\nlista.forEach((it, i) => {\n  const s = Math.max(0, kit.spring(t - it.t, 2.2, 0.55));\n  const ang = -Math.PI / 2 + (i / lista.length) * Math.PI * 2 + t * 0.12;\n  const raio = 300 * s;\n  const x = cx + Math.cos(ang) * raio, y = cy + Math.sin(ang) * raio * 0.82;\n  ctx.strokeStyle = kit.alpha(p.apoio, 0.35 * kit.clamp(s)); ctx.lineWidth = 3;\n  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(x, y); ctx.stroke();\n  ctx.fillStyle = p.apoio;\n  ctx.beginPath(); ctx.arc(x, y, 16 * kit.clamp(s), 0, Math.PI * 2); ctx.fill();\n  ctx.globalAlpha = kit.clamp(s);\n  ctx.fillStyle = p.texto; ctx.font = kit.font(38, 750);\n  ctx.fillText(it.word.replace(/[.,!?;:]+$/, ''), x, y - 40);\n  ctx.globalAlpha = 1;\n});\n"
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { universalSafeZone } from './auto_frame.mjs';
+import { loadBeatGrid, onBeatStats, SNAP_TOLERANCE, SPEECH_ANTICIPATION } from './beat_grid.mjs';
 
 const r2 = (n) => Math.round(n * 100) / 100;
 
@@ -77,10 +78,18 @@ export function analyzeRhythm(dir) {
   const longGaps = gaps.filter((g) => g.span > 3.5);
   const punchCount = events.filter((e) => e.kind === 'punch').length;
 
+  // Encaixe na grade de batidas (fala ou trilha): quantos eventos visuais caem perto de uma batida.
+  let beatGrid = null, onBeat = { total: 0, onBeat: 0, pct: null, off: [] };
+  try {
+    beatGrid = loadBeatGrid(dir);
+    onBeat = onBeatStats(visualEvents, beatGrid.times, beatGrid.source === 'fala' ? { early: SPEECH_ANTICIPATION } : {});
+  } catch { /* sem legendas ou trilha: métrica fica indisponível */ }
+
   const warnings = [];
   if (firstChangeSec > 1.5) warnings.push(`Primeira mudança visual em ${firstChangeSec}s (meta <= 1.5s).`);
   if (maxGap.span > 3.5) warnings.push(`Maior janela sem mudança: ${maxGap.span}s (${maxGap.from}s a ${maxGap.to}s; meta <= 3.5s).`);
   if (maxConsecutive >= 3) warnings.push(`Tipo de cena repetido ${maxConsecutive} vezes seguidas.`);
+  if (onBeat.pct != null && onBeat.total >= 5 && onBeat.pct < 50) warnings.push(`Só ${onBeat.pct}% dos eventos visuais caem na batida da ${beatGrid.source} (meta >= 50%).`);
   if (scenes.length >= 4 && uniqueTypes.length < 3) warnings.push(`Baixa variedade visual: apenas ${uniqueTypes.length} tipos em ${scenes.length} cenas.`);
 
   // Verificação de enquadramento e zonas seguras (Reels, TikTok e Shorts).
@@ -118,6 +127,10 @@ export function analyzeRhythm(dir) {
     visualBeats: times.length,
     beatsPerMin,
     punchIns: punchCount,
+    beatSource: beatGrid?.source ?? null,
+    bpm: beatGrid?.bpm ?? null,
+    onBeatPct: onBeat.pct,
+    offBeat: onBeat.off.slice(0, 20),
     firstChangeSec,
     avgGapSec: avgGap,
     maxGap,
@@ -139,6 +152,7 @@ Resultado: **${report.pass ? 'APROVADO' : 'ATENÇÃO'}**
 | Cenas | ${report.sceneCount} (${report.uniqueSceneTypes.join(', ') || 'nenhuma'}) | variedade >= 3 |
 | Máximo repetido seguido | ${report.maxConsecutiveSameType} | < 3 |
 | Eventos visuais | ${report.visualBeats} (${report.beatsPerMin} beats/min) | ~20 a 30/min |
+| Eventos na batida (${report.beatSource === 'musica' ? `trilha ${report.bpm} BPM, ±${SNAP_TOLERANCE} s` : `fala, até ${SPEECH_ANTICIPATION} s antes`}) | ${report.onBeatPct == null ? 'n/d' : report.onBeatPct + '%'} | >= 50% |
 | Punch-ins na gravação | ${report.punchIns} | ênfases-chave |
 | Primeira mudança visual | ${report.firstChangeSec} s | <= 1,5 s |
 | Intervalo médio entre mudanças | ${report.avgGapSec} s | <= 2,5 s |

@@ -5,6 +5,8 @@ import {spawnSync} from 'node:child_process';
 import {build,groupWords} from './layout.mjs';
 import {writeDirection} from './direction.mjs';
 import {analyzeRhythm} from './rhythm_qa.mjs';
+import {estimateBpm} from './beat_grid.mjs';
+import {syncInspirations, CATALOG_SOURCE} from './inspirations.mjs';
 import {autoFrameProject} from './auto_frame.mjs';
 import {syncStudio,detectStudioEdits,recordBuildState} from './sync_studio.mjs';
 import {prepProjectMedia} from './media_prep.mjs';
@@ -277,6 +279,9 @@ try {
    const dir=project(args[0]);
    const res=writeDirection(dir);
    console.log(`Direção gerada em ${path.join(dir,'DIRECAO.md')}:`, res);
+ } else if(command==='inspiracoes') {
+   const r=await syncInspirations(root);
+   console.log(`Catálogo de inspirações baixado: ${r.total} vídeos (${r.animados} com prévia animada) em library/inspiracoes/. Fonte: ${CATALOG_SOURCE}`);
  } else if(command==='qa-rhythm') {
    const dir=project(args[0]);
    const r=analyzeRhythm(dir);
@@ -301,7 +306,14 @@ try {
    const qaOut=path.join(dir,'audio-qa.json');
    const pyArgs=[path.join(root,'scripts','audio_pipeline.py'),'--voice',voiceWav,'--output',outMaster,'--preset',presetArg,'--qa-out',qaOut];
    if(noVoiceFx) pyArgs.push('--no-voice-fx');
-   if(bgmArg) pyArgs.push('--bgm',path.resolve(bgmArg));
+   if(bgmArg) {
+     pyArgs.push('--bgm',path.resolve(bgmArg));
+     try {
+       const grid=estimateBpm(path.resolve(bgmArg));
+       fs.writeFileSync(path.join(dir,'beats-musica.json'),JSON.stringify({...grid,trilha:path.basename(bgmArg),geradoEm:new Date().toISOString()},null,2)+'\n');
+       console.log(`Trilha em ${grid.bpm} BPM (fase ${grid.offset}s): grade salva em beats-musica.json para o ímã da timeline e o QA de ritmo.`);
+     } catch(e) { console.warn(`Aviso: não foi possível estimar o BPM da trilha (${e.message}).`); }
+   }
    const cuesFile=path.join(dir,'sfx-cues.json');
    if(!noSfx && fs.existsSync(cuesFile)) pyArgs.push('--cues',cuesFile);
    run('python3',pyArgs,root);
@@ -334,11 +346,23 @@ try {
    if(!include.includes('index.html')) throw new Error('index.html ausente para empacotar.');
    run('zip',['-r','-q',zipOut,...include,'-x','*.DS_Store','*/.DS_Store'],dir);
    console.log(`Pacote OpenMotion/HyperFrames exportado: ${zipOut}`);
+ } else if(command==='apply-style') {
+   const dir=project(args[0]);
+   const planFile=path.join(dir,'plano-estilo.json');
+   if(!fs.existsSync(planFile)) throw new Error('Este projeto não tem plano-estilo.json. Crie o vídeo pela tela Criar vídeo.');
+   const c=read(path.join(dir,'video.json'));
+   if(!(c.captions??[]).length) throw new Error('Transcreva a gravação antes de aplicar o estilo (npm run transcribe -- '+args[0]+').');
+   const {applyStylePlan}=await import('./script_writer.mjs');
+   if(!(c.scenes??[]).length || c.demo) draftScenesForProject(dir);
+   const plano=read(planFile);
+   const st=await applyStylePlan(dir,{root,plano,log:(m)=>console.log(m)});
+   console.log(rebuild(dir,{noSync:true}));
+   console.log(`Estilo ${plano.tipo.nome} aplicado: ${st.trocadas} cenas sob medida (${st.viaIa} pela IA).`);
  } else if(command==='custo') {
    const rep=estimateProjectCost(project(args[0]),root);
    console.log(args.includes('--json')?JSON.stringify(rep,null,2):formatCostReport(rep));
  } else if(command==='doctor') {
    const rep=runDoctor(root,{json:args.includes('--json')});
    if(!rep.ok) process.exitCode=1;
- } else console.log('Comandos: new <nome> <gravação> | frame-auto <nome> [--dry-run] | media-prep <nome> <video> [--name n] | sync <nome> [--dry-run] | trim-silence <nome> | transcribe <nome> [modelo] | direction <nome> | build [nome] [--no-sync] [--safe-zones] | audio-master <nome> [trilha] | preview [nome] [--safe-zones] | check [nome] | qa-rhythm [nome] | render [nome] | export-zip [nome] | custo [nome] [--json] | stop [nome] | doctor. Sem nome, usa template.');
+ } else console.log('Comandos: new <nome> <gravação> | frame-auto <nome> [--dry-run] | media-prep <nome> <video> [--name n] | sync <nome> [--dry-run] | trim-silence <nome> | transcribe <nome> [modelo] | direction <nome> | build [nome] [--no-sync] [--safe-zones] | audio-master <nome> [trilha] | preview [nome] [--safe-zones] | check [nome] | qa-rhythm [nome] | render [nome] | export-zip [nome] | custo [nome] [--json] | inspiracoes | apply-style <nome> | stop [nome] | doctor. Sem nome, usa template.');
 } catch(e) { console.error(`Não foi possível concluir: ${e.message}`);process.exitCode=1; }

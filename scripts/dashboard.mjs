@@ -23,6 +23,10 @@ import { runDoctor } from './doctor.mjs';
 import { detectStudioEdits } from './sync_studio.mjs';
 import { listProjectAssets, saveProjectScenes, saveProjectCaptions, getAudioWaveformBars, getVideoFilmstrip } from './project_editor.mjs';
 import { interpretNleCommand, detectUserAiProvider, listUserAiProviders, runAiJsonPrompt } from './ai_command.mjs';
+import { loadRecipes, CODE_SCENE_RUNTIME, CONTRACT_TEXT, checkCodeScene, generateCodeScene, writeCodeSceneFile, readCodeSceneFile } from './code_scene.mjs';
+import { loadBeatGrid } from './beat_grid.mjs';
+import { listInspirations, syncInspirations, getInspiration, CATEGORY_LABELS, listVideoTypes, resolveVideoType } from './inspirations.mjs';
+import { writeScript, savePlan, PLAN_FILE, scriptText as roteiroTexto } from './script_writer.mjs';
 import {
   listProjectMediaDetailed,
   listSharedLibrary,
@@ -52,6 +56,7 @@ const UI_ASSETS = {
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ALLOWED_ACTIONS = new Set([
   'sync',
+  'apply-style',
   'frame-auto',
   'cutout-auto',
   'draft-scenes',
@@ -205,6 +210,9 @@ function getProjectDetail(root, slug) {
     aiConnected: aiProviders.length > 0,
     aiProviderLabel: aiProvider?.label || 'Modo Local',
     aiProviders,
+    beatGrid: (() => { try { return loadBeatGrid(dir); } catch { return null; } })(),
+    planoEstilo: (() => { const pl = readJsonSafe(path.join(dir, PLAN_FILE)); return pl ? { tipo: pl.tipo?.nome ?? '', aplicado: Boolean(pl.aplicado), titulo: pl.roteiro?.titulo ?? '' } : null; })(),
+    codeScenes: Object.fromEntries((video?.scenes ?? []).filter((sc) => sc?.type === 'codigo' && sc.src).flatMap((sc) => { try { return [[sc.src, readCodeSceneFile(dir, sc.src)]]; } catch { return []; } })),
     qaRhythm: readJsonSafe(path.join(dir, 'qa-ritmo.json')),
     qaRhythmMd: readTextSafe(path.join(dir, 'QA-RITMO.md')),
     directionMd: readTextSafe(path.join(dir, 'DIRECAO.md')),
@@ -806,7 +814,16 @@ export async function handleDashboardRequest(root, req, res) {
       const cfgDir = path.join(root, 'work', 'clone-jobs');
       fs.mkdirSync(cfgDir, { recursive: true });
       const cfgPath = path.join(cfgDir, `cfg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`);
-      fs.writeFileSync(cfgPath, JSON.stringify({ ...body, mode }, null, 2));
+      let estilo = null;
+      if (body.estilo?.tipoId || body.estilo?.inspiracaoSlug) {
+        const tipo = resolveVideoType(root, { tipoId: String(body.estilo.tipoId ?? ''), inspiracaoSlug: String(body.estilo.inspiracaoSlug ?? '') });
+        if (!tipo || !body.estilo.roteiro?.blocos) {
+          sendJson(res, 400, { ok: false, error: 'Tipo de vídeo ou roteiro inválido.' });
+          return;
+        }
+        estilo = { tipo, roteiro: body.estilo.roteiro };
+      }
+      fs.writeFileSync(cfgPath, JSON.stringify({ ...body, mode, estilo }, null, 2));
       const job = createJob({
         label: `clone:${mode}`,
         command: process.execPath,
@@ -949,6 +966,106 @@ export async function handleDashboardRequest(root, req, res) {
       const body = await readBody(req);
       const result = saveProjectCaptions(path.join(root, 'videos', slug), body, { rebuild: body.rebuild !== false });
       sendJson(res, 200, result);
+      return;
+    }
+    if (req.method === 'GET' && p === '/api/tipos-video') {
+      sendJson(res, 200, listVideoTypes(root));
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/roteiro') {
+      const body = await readBody(req);
+      const tipo = resolveVideoType(root, { tipoId: String(body.tipoId ?? ''), inspiracaoSlug: String(body.inspiracaoSlug ?? '') });
+      try {
+        const out = await writeScript({
+          root,
+          tipo,
+          tema: String(body.tema ?? '').slice(0, 1500),
+          referencia: String(body.referencia ?? '').slice(0, 6000),
+          duracao: Number(body.duracao ?? 30),
+          marca: String(body.marca ?? ''),
+          ajuste: String(body.ajuste ?? '').slice(0, 800),
+          roteiroAtual: body.roteiroAtual && typeof body.roteiroAtual === 'object' ? body.roteiroAtual : null,
+          providerId: String(body.providerId ?? ''),
+        });
+        sendJson(res, out.ok ? 200 : 400, out.ok ? { ...out, tipo, texto: roteiroTexto(out.roteiro) } : out);
+      } catch (e) {
+        sendJson(res, 400, { ok: false, error: e.message });
+      }
+      return;
+    }
+    const planMatch = req.method === 'POST' && /^\/api\/project\/([^/]+)\/plano-estilo$/.exec(p);
+    if (planMatch) {
+      const slug = decodeURIComponent(planMatch[1]);
+      const dir = path.join(root, 'videos', slug);
+      const body = await readBody(req);
+      const tipo = resolveVideoType(root, { tipoId: String(body.tipoId ?? ''), inspiracaoSlug: String(body.inspiracaoSlug ?? '') });
+      if (!SLUG_RE.test(slug) || !fs.existsSync(path.join(dir, 'video.json')) || !tipo || !body.roteiro) {
+        sendJson(res, 400, { ok: false, error: 'Projeto, tipo ou roteiro inválido.' });
+        return;
+      }
+      savePlan(dir, { tipo, roteiro: body.roteiro, aplicado: false });
+      fs.writeFileSync(path.join(dir, 'roteiro-para-gravar.txt'), roteiroTexto(body.roteiro) + '\n');
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+    if (req.method === 'GET' && p === '/api/inspiracoes') {
+      const q = url.searchParams;
+      sendJson(res, 200, { ...listInspirations(root, { q: q.get('q') ?? '', categoria: q.get('categoria') ?? '', so2d: q.get('so2d') === '1', offset: q.get('offset') ?? 0, limit: q.get('limit') ?? 24 }), categorias: CATEGORY_LABELS });
+      return;
+    }
+    if (req.method === 'GET' && p.startsWith('/api/inspiracoes/item/')) {
+      const item = getInspiration(root, decodeURIComponent(p.slice('/api/inspiracoes/item/'.length)));
+      sendJson(res, item ? 200 : 404, item ?? { error: 'Inspiração não encontrada.' });
+      return;
+    }
+    if (req.method === 'POST' && p === '/api/inspiracoes/sync') {
+      try {
+        sendJson(res, 200, { ok: true, ...(await syncInspirations(root)) });
+      } catch (e) {
+        sendJson(res, 502, { ok: false, error: e.message });
+      }
+      return;
+    }
+    if (req.method === 'GET' && p === '/api/code-scene/recipes') {
+      sendJson(res, 200, { receitas: loadRecipes(root), runtime: CODE_SCENE_RUNTIME, contrato: CONTRACT_TEXT });
+      return;
+    }
+    const codeSceneMatch = req.method === 'POST' && /^\/api\/project\/([^/]+)\/code-scene(?:\/(check|accept))?$/.exec(p);
+    if (codeSceneMatch) {
+      const slug = decodeURIComponent(codeSceneMatch[1]);
+      if (!SLUG_RE.test(slug) || !fs.existsSync(path.join(root, 'videos', slug, 'video.json'))) {
+        sendJson(res, 400, { ok: false, error: 'Projeto inválido.' });
+        return;
+      }
+      const projectDir = path.join(root, 'videos', slug);
+      const body = await readBody(req);
+      try {
+        if (codeSceneMatch[2] === 'accept') {
+          const scene = body.scene ?? {};
+          const check = checkCodeScene(projectDir, scene, String(body.code ?? ''));
+          if (!check.ok) {
+            sendJson(res, 400, { ok: false, error: 'O código não passou nos selos obrigatórios.', seals: check.seals });
+            return;
+          }
+          sendJson(res, 200, { ok: true, src: writeCodeSceneFile(projectDir, String(body.code)), seals: check.seals });
+        } else if (codeSceneMatch[2] === 'check') {
+          sendJson(res, 200, checkCodeScene(projectDir, body.scene ?? {}, String(body.code ?? '')));
+        } else {
+          sendJson(res, 200, await generateCodeScene({
+            projectDir,
+            root,
+            scene: body.scene ?? {},
+            pedido: String(body.pedido ?? '').slice(0, 2000),
+            receitaId: String(body.receitaId ?? ''),
+            inspiracaoSlug: String(body.inspiracaoSlug ?? '').slice(0, 90),
+            ajuste: String(body.ajuste ?? '').slice(0, 1000),
+            codigoAtual: String(body.codigoAtual ?? '').slice(0, 24000),
+            providerId: String(body.providerId ?? ''),
+          }));
+        }
+      } catch (e) {
+        sendJson(res, 400, { ok: false, error: e.message });
+      }
       return;
     }
     if (req.method === 'POST' && p.startsWith('/api/project/') && p.endsWith('/ai-command')) {

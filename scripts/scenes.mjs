@@ -9,6 +9,7 @@ import {recordingStyle} from './style.mjs';
 import {PLATFORM_SAFE_ZONES, universalSafeZone} from './auto_frame.mjs';
 import {ensureThreeVendor, buildStage3DSubcomp, buildCutoutLayerSubcomp, buildVirtualStudio3DSubcomp} from './scenes_3d.mjs';
 import {normalizePersonTrack, personTrackTimeline} from './person_track.mjs';
+import {CODE_SCENE_RUNTIME, readCodeSceneFile, probeCodeScene, codeSceneScript, themePalette, sceneWords} from './code_scene.mjs';
 
 const E = v => String(v ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const J = v => JSON.stringify(v).replace(/</g, '\\u003c');
@@ -46,7 +47,8 @@ export function buildScenes(project, c) {
   const scenes = c.scenes ?? [];
   if (!scenes.length) throw new Error('composition "scenes" precisa de uma lista "scenes".');
 
-  const code = [], main = [], events = [], assertions = [];
+  const code = [], main = [], events = [], assertions = [], codeScenes = [];
+  const CODE_W = 952, CODE_H = H - 150 - (c.chapters?.length ? 120 : 70); // área útil do painel, igual a .scene-in
   const ev = (t, kind, label) => events.push({t: r2(t), kind, label});
   const from = (sel, a, b, t) => code.push(`tl.fromTo(${J(sel)},${J(a)},${J({...b, immediateRender:false})},${r2(t)});`);
   const to = (sel, b, t) => code.push(`tl.to(${J(sel)},${J(b)},${r2(t)});`);
@@ -238,6 +240,21 @@ export function buildScenes(project, c) {
       if (s.description) { rise(`${id}-d`, at + .35, .45, 18); desc = `<p id="${id}-d" class="note rv">${E(s.description)}</p>`; }
       assertions.push({kind:'appearsBy', selector:`#${id}-box`, bySec:r2(Math.min(s.end, at + .6))});
       return `<div class="col">${eyebrow(id + '-e', s.eyebrow, s.start + .05)}<div id="${id}-box" class="stat-hero rv"><span id="${id}-v">0</span><span class="stat-suf">${E(s.suffix ?? '')}</span></div>${desc}</div>`;
+    },
+    codigo(s, id) {
+      // Cena sob medida: canvas desenhado por draw(ctx, t, d, kit), validado antes de entrar na composição.
+      const body = readCodeSceneFile(project, s.src);
+      const dur = r2(s.end - s.start);
+      const kitOpts = {w:CODE_W, h:CODE_H, d:dur, palette:themePalette(c), words:sceneWords(c, s.start, s.end)};
+      const probe = probeCodeScene(body, kitOpts);
+      const fail = probe.seals.filter(x => x.critical && !x.ok);
+      if (fail.length) throw new Error(`Cena sob medida ${s.src}: ${fail.map(x => `${x.label}: ${x.detail}`).join(' | ')}`);
+      probe.seals.filter(x => !x.ok).forEach(x => console.warn(`Aviso (${s.src}): ${x.label}. ${x.detail}`));
+      codeScenes.push(codeSceneScript({canvasId:`${id}-cv`, body, kitOpts, start:r2(s.start), duration:dur}));
+      // Mudanças internas declaradas (tempo local em s) entram no QA de ritmo como eventos visuais.
+      (Array.isArray(s.batidas) ? s.batidas : []).forEach(b => { const bt = N(b, 'codigo.batidas'); if (bt > 0 && bt < dur) ev(s.start + bt, 'item', 'sob medida'); });
+      assertions.push({kind:'appearsBy', selector:`#${id}-cv`, bySec:r2(Math.min(s.end, s.start + .5))});
+      return `<canvas id="${id}-cv" class="code-cv" width="${CODE_W}" height="${CODE_H}" data-layout-ignore></canvas>`;
     },
     media(s, id) {
       const src = String(s.src ?? '');
@@ -433,12 +450,13 @@ export function buildScenes(project, c) {
 .chart-wrap{display:flex;flex-direction:column;gap:14px}.chart-svg{width:100%;height:380px;overflow:visible}.ch-val{font-size:26px;font-weight:800;text-anchor:middle}.ch-lbl{font-size:24px;font-weight:700;fill:${S};text-anchor:middle}.chart-src{margin:0;font-size:20px;font-weight:600;color:${S};text-align:right}
 .tree-wrap{display:flex;flex-direction:column;align-items:center;width:100%}.tree-root{padding:20px 38px;border:2px solid ${A};border-radius:22px;background:${B};font-size:34px;font-weight:800;color:${F};text-align:center}.tree-svg{width:100%;height:110px;display:block}.tree-grid{width:100%;display:grid;gap:22px}.cols-2{grid-template-columns:repeat(2,1fr)}.cols-3{grid-template-columns:repeat(3,1fr)}.t-card{padding:24px 26px;border-radius:24px;border:2px solid rgba(165,195,179,.4);background:rgba(165,195,179,.07);display:flex;flex-direction:column;gap:10px}.t-card.is-hl{border-color:${A};background:rgba(238,198,109,.12)}.t-tag{font-size:18px;font-weight:800;letter-spacing:2px;color:${A}}.t-card h3{margin:0;font-size:32px;font-weight:800;line-height:1.15;color:${F}}.t-card p{margin:0;font-size:23px;line-height:1.35;color:${S}}
 .stat-hero{display:flex;align-items:baseline;gap:18px;font-size:172px;font-weight:800;line-height:1;letter-spacing:-.05em;color:${A}}.stat-suf{font-size:84px;letter-spacing:-.03em;color:${F}}
+.code-cv{position:absolute;inset:0;width:100%;height:100%;display:block}
 .media-frame{width:100%;height:500px;border-radius:28px;border:2px solid rgba(165,195,179,.35);overflow:hidden;background:#1f2623}.media-frame img{width:100%;height:100%;object-fit:cover;display:block}
 .rail{position:absolute;left:64px;right:64px;bottom:44px;height:60px;z-index:2}.rail-labels{display:flex;justify-content:space-between;font-size:22px;letter-spacing:1.5px;font-weight:700;color:${S}}.rail-line{height:3px;background:rgba(165,195,179,.22);margin-top:18px}.rail-progress{height:100%;width:100%;background:${A};transform-origin:left center}`;
   const upperBody = `<div id="glow" data-layout-ignore></div><div class="masthead"><span>${E(c.series ?? '')}</span><span class="brand-name">${E(c.badge ?? '')}</span></div>${html}${rail}`;
   const sub = (id, css, body, script, height, dur) => `<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body><template><style>${css}</style><div id="root" data-composition-id="${id}" data-width="1080" data-height="${height}" data-duration="${r2(dur)}">${body}</div><script>const tl=gsap.timeline({paused:true});\n${script}\nwindow.__timelines=window.__timelines||{};window.__timelines[${J(id)}]=tl;</script></template></body></html>`;
   fs.mkdirSync(path.join(project, 'compositions'), {recursive:true});
-  fs.writeFileSync(path.join(project, 'compositions', 'upper.html'), sub('upper', upperCss, upperBody, code.join('\n'), H, D));
+  fs.writeFileSync(path.join(project, 'compositions', 'upper.html'), sub('upper', upperCss, upperBody, (codeScenes.length ? [CODE_SCENE_RUNTIME, ...codeScenes] : []).concat(code).join('\n'), H, D));
   const fullPath = path.join(project, 'compositions', 'full.html');
   if (hasDynamicModes && fullHtml) {
     const fullCss = `${font}*{box-sizing:border-box}#root{position:absolute;inset:0;width:100%;height:100%;overflow:hidden;background:transparent;color:${F};font-family:Manrope,sans-serif}
