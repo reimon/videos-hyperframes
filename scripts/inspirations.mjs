@@ -88,7 +88,7 @@ export function listInspirations(root, { q = '', categoria = '', so2d = false, o
   // Os mais recentes primeiro; entre iguais, os com prompt completo.
   // Com prévia animada primeiro, depois os mais recentes e os com prompt completo.
   list = list.sort((a, b) => Number(b.animado) - Number(a.animado) || b.adicionado.localeCompare(a.adicionado) || Number(a.promptParcial) - Number(b.promptParcial));
-  const lim = Math.max(1, Math.min(60, Number(limit) || 24));
+  const lim = Math.max(1, Math.min(1000, Number(limit) || 120));
   const off = Math.max(0, Number(offset) || 0);
   return {
     disponivel: true,

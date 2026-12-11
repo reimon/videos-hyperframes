@@ -197,6 +197,11 @@ let libraryState = {
   selectedId: null,
   detailTab: 'transcript',
   savingMeta: false,
+  addUrl: '',
+  addLang: 'auto',
+  adding: false,
+  addError: '',
+  deletingId: null,
 };
 
 function formatBytesMb(bytes) {
@@ -320,18 +325,90 @@ async function saveLibraryItemMeta(refId) {
   }
 }
 
-async function deleteLibraryItem(refId) {
+async function deleteLibraryItem(refId, ev) {
+  if (ev) ev.stopPropagation();
   const item = libraryState.items.find((x) => x.refId === refId);
-  if (!confirm('Remover "' + (item?.title || refId) + '" da biblioteca e apagar o vídeo baixado? Os projetos já criados não serão afetados.')) return;
+  const label = item?.title || refId;
+  if (!confirm(`Apagar definitivamente "${label}"?\n\nO vídeo MP4, a miniatura, a transcrição e os metadados serão excluídos permanentemente de library/references/. Projetos já criados não serão afetados.`)) return;
+  libraryState.deletingId = refId;
+  renderLibraryView();
   try {
     const res = await api('/api/library/references/' + encodeURIComponent(refId), { method: 'DELETE' });
     if (res.ok) {
       if (libraryState.selectedId === refId) libraryState.selectedId = null;
-      showToast('Vídeo removido da biblioteca.');
+      showToast('Vídeo apagado definitivamente da biblioteca.');
       await loadReferenceLibrary({ silent: true });
+    } else {
+      showToast(res.error || 'Não foi possível apagar o vídeo.');
     }
   } catch (err) {
-    showToast('Erro ao remover: ' + err.message);
+    showToast('Erro ao apagar: ' + err.message);
+  } finally {
+    libraryState.deletingId = null;
+    if (appView === 'library') renderLibraryView();
+  }
+}
+
+async function libraryAnalyzeUrl() {
+  const url = String(libraryState.addUrl || '').trim();
+  if (!url) {
+    showToast('Cole o link do vídeo que deseja baixar.');
+    document.getElementById('libAddUrlInput')?.focus();
+    return;
+  }
+  libraryState.adding = true;
+  libraryState.addError = '';
+  renderLibraryView();
+  try {
+    const res = await api('/api/clone/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, language: libraryState.addLang || 'auto' }),
+    });
+    if (!res.ok) throw new Error(res.error || 'Falha ao baixar e transcrever o vídeo.');
+    libraryState.addUrl = '';
+    libraryState.selectedId = res.refId || null;
+    libraryState.detailTab = 'transcript';
+    showToast(res.fromLibrary ? 'Este vídeo já estava na biblioteca e foi aberto.' : 'Vídeo baixado, transcrito e salvo na biblioteca.');
+    await loadReferenceLibrary({ silent: true });
+  } catch (err) {
+    libraryState.addError = err.message || 'Não foi possível baixar o vídeo.';
+    showToast(libraryState.addError);
+  } finally {
+    libraryState.adding = false;
+    if (appView === 'library') renderLibraryView();
+  }
+}
+
+async function libraryAnalyzeUpload(input) {
+  const f = input?.files?.[0];
+  if (!f) return;
+  libraryState.adding = true;
+  libraryState.addError = '';
+  renderLibraryView();
+  try {
+    const r = await fetch('/api/clone/analyze-upload', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/octet-stream',
+        'X-Filename': encodeURIComponent(f.name),
+        'X-Language': encodeURIComponent(libraryState.addLang || 'auto'),
+      },
+      body: f,
+    });
+    const res = await r.json().catch(() => ({ ok: false, error: 'Resposta inválida ao enviar arquivo.' }));
+    if (!r.ok || !res.ok) throw new Error(res.error || 'Falha ao enviar o vídeo.');
+    libraryState.selectedId = res.refId || null;
+    libraryState.detailTab = 'transcript';
+    showToast(res.fromLibrary ? 'Este arquivo já estava na biblioteca e foi aberto.' : 'Vídeo salvo e transcrito na biblioteca.');
+    await loadReferenceLibrary({ silent: true });
+  } catch (err) {
+    libraryState.addError = err.message || 'Erro ao enviar arquivo.';
+    showToast(libraryState.addError);
+  } finally {
+    libraryState.adding = false;
+    if (input) input.value = '';
+    if (appView === 'library') renderLibraryView();
   }
 }
 
@@ -395,7 +472,10 @@ function renderLibraryView() {
             <span class="pill num">${formatBytesMb(selected.fileSizeBytes)}</span>
             <span class="pill">${escHtml(selected.language || 'auto')}</span>
           </div>
-          ${selected.sourceUrl ? `<a href="${escHtml(selected.sourceUrl)}" target="_blank" rel="noopener" style="font-size:12px;color:var(--accent);word-break:break-all">Abrir link original ↗</a>` : ''}
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+            ${selected.sourceUrl ? `<a href="${escHtml(selected.sourceUrl)}" target="_blank" rel="noopener" style="font-size:12px;color:var(--accent);word-break:break-all">Abrir link original ↗</a>` : ''}
+            ${selected.videoUrl ? `<a href="${escHtml(selected.videoUrl)}" download="${escHtml((selected.suggestedSlug || selected.refId) + '.mp4')}" style="font-size:12px;color:var(--fg-2)">Baixar MP4 ↓</a>` : ''}
+          </div>
         </div>
       </div>
 
@@ -417,6 +497,7 @@ function renderLibraryView() {
           </div>
           <div class="btn-row">
             <button type="button" class="primary" onclick="useLibraryReferenceInClone('${escHtml(selected.refId)}')">Usar em novo vídeo</button>
+            <button type="button" class="ghost sm danger" onclick="deleteLibraryItem('${escHtml(selected.refId)}')" ${libraryState.deletingId === selected.refId ? 'disabled' : ''}>${libraryState.deletingId === selected.refId ? 'Apagando...' : 'Apagar definitivo'}</button>
             <button type="button" class="ghost sm" onclick="libraryState.selectedId=null;renderLibraryView()">Fechar</button>
           </div>
         </div>
@@ -475,7 +556,7 @@ function renderLibraryView() {
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
               <button type="button" class="primary sm" onclick="saveLibraryItemMeta('${escHtml(selected.refId)}')" ${libraryState.savingMeta ? 'disabled' : ''}>${libraryState.savingMeta ? 'Salvando...' : 'Salvar alterações'}</button>
-              <button type="button" class="ghost sm" style="color:var(--err,#f87171)" onclick="deleteLibraryItem('${escHtml(selected.refId)}')">Excluir da biblioteca</button>
+              <button type="button" class="ghost sm danger" onclick="deleteLibraryItem('${escHtml(selected.refId)}')" ${libraryState.deletingId === selected.refId ? 'disabled' : ''}>${libraryState.deletingId === selected.refId ? 'Apagando...' : 'Apagar definitivo'}</button>
             </div>
           </div>
         `}
@@ -516,8 +597,11 @@ function renderLibraryView() {
                 <div class="lib-card-excerpt">${escHtml(excerpt)}</div>
                 ${(it.tags || []).length ? `<div class="lib-card-tags">${it.tags.slice(0, 4).map((t) => `<span class="lib-tag">#${escHtml(t)}</span>`).join('')}</div>` : ''}
                 <div class="lib-card-actions">
-                  <button type="button" class="primary sm" onclick="useLibraryReferenceInClone('${escHtml(it.refId)}')">Usar em novo vídeo</button>
-                  <button type="button" class="ghost sm" onclick="openLibraryDetail('${escHtml(it.refId)}')">Detalhes</button>
+                  <button type="button" class="sm lib-use-btn" onclick="useLibraryReferenceInClone('${escHtml(it.refId)}')">Usar em novo vídeo</button>
+                  <button type="button" class="sm" onclick="openLibraryDetail('${escHtml(it.refId)}')">Detalhes</button>
+                  <button type="button" class="lib-del-btn" title="Apagar definitivo da biblioteca" aria-label="Apagar definitivo" onclick="deleteLibraryItem('${escHtml(it.refId)}', event)" ${libraryState.deletingId === it.refId ? 'disabled' : ''}>
+                    <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                  </button>
                 </div>
               </div>
             </article>`;
@@ -531,14 +615,31 @@ function renderLibraryView() {
         <div class="hub-head">
           <div>
             <h2>Biblioteca de referências</h2>
-            <p>Todos os vídeos baixados ou enviados ficam salvos aqui em <code>library/references/</code>. Links repetidos são reaproveitados na hora sem baixar nem transcrever de novo.</p>
+            <p>Todos os vídeos baixados ou enviados ficam salvos aqui. Links repetidos são reaproveitados na hora sem baixar nem transcrever de novo.</p>
           </div>
           <div class="btn-row">
             <span class="pill num">${libraryState.totalCount} vídeo${libraryState.totalCount === 1 ? '' : 's'}</span>
             <span class="pill num">${formatBytesMb(libraryState.totalBytes)}</span>
-            <button type="button" class="primary" onclick="resetCloneReference();setAppView('clone')">+ Novo vídeo de referência</button>
           </div>
         </div>
+
+        <section class="lib-add-box" aria-label="Baixar novo vídeo para a biblioteca">
+          <div class="lib-add-row">
+            <input id="libAddUrlInput" type="url" value="${escHtml(libraryState.addUrl)}" placeholder="Cole o link do Reels, TikTok ou YouTube Shorts para baixar e transcrever..." oninput="libraryState.addUrl=this.value" onkeydown="if(event.key==='Enter')libraryAnalyzeUrl()" ${libraryState.adding ? 'disabled' : ''}>
+            <select onchange="libraryState.addLang=this.value" title="Idioma da fala" ${libraryState.adding ? 'disabled' : ''}>
+              <option value="auto" ${libraryState.addLang==='auto'?'selected':''}>Idioma: Automático</option>
+              <option value="Portuguese" ${libraryState.addLang==='Portuguese'?'selected':''}>Português (BR)</option>
+              <option value="English" ${libraryState.addLang==='English'?'selected':''}>Inglês</option>
+              <option value="Spanish" ${libraryState.addLang==='Spanish'?'selected':''}>Espanhol</option>
+            </select>
+            <button type="button" class="accent-btn" onclick="libraryAnalyzeUrl()" ${libraryState.adding ? 'disabled' : ''}>${libraryState.adding ? '<span class="spinner"></span> Baixando e transcrevendo...' : 'Baixar para biblioteca'}</button>
+            <label class="lib-file-btn ${libraryState.adding ? 'disabled' : ''}" title="Enviar arquivo MP4/MOV do computador">
+              Enviar arquivo
+              <input type="file" accept="video/*" hidden onchange="libraryAnalyzeUpload(this)" ${libraryState.adding ? 'disabled' : ''}>
+            </label>
+          </div>
+          ${libraryState.addError ? `<div class="cs-error" style="margin-top:6px">${escHtml(libraryState.addError)}</div>` : ''}
+        </section>
 
         <div class="lib-toolbar">
           <input type="search" value="${escHtml(libraryState.q)}" placeholder="Buscar por título, @autor, fala transcrita, legenda ou tag..." oninput="onLibrarySearchInput(this.value)">
@@ -556,7 +657,7 @@ function renderLibraryView() {
             <option value="" ${!libraryState.tag?'selected':''}>Todas as tags</option>
             ${libraryState.tags.map((t) => `<option value="${escHtml(t)}" ${libraryState.tag===t?'selected':''}>#${escHtml(t)}</option>`).join('')}
           </select>` : ''}
-          <button type="button" class="${libraryState.favorite?'primary sm':'ghost sm'}" onclick="libraryState.favorite=!libraryState.favorite;loadReferenceLibrary({silent:true})">★ Favoritos</button>
+          <button type="button" class="${libraryState.favorite?'accent-btn sm':'sm'}" onclick="libraryState.favorite=!libraryState.favorite;loadReferenceLibrary({silent:true})">★ Favoritos</button>
         </div>
 
         ${detailHtml}
@@ -581,6 +682,23 @@ async function loadCreateTypes() {
   try { createState.tipos = await api('/api/tipos-video'); } catch { createState.tipos = { tipos: [], catalogo: false }; }
   createState.carregando = false;
   if (appView === 'home') renderHomeView();
+  if (createState.tipos && !createState.tipos.catalogo && !createState.autoSyncTried && !inspState.syncing) {
+    createState.autoSyncTried = true;
+    inspSync();
+  }
+}
+function focusCreateAssistant() {
+  setTimeout(() => {
+    const asst = document.querySelector('.cr-assistant');
+    const tema = document.getElementById('crTema');
+    if (asst) {
+      const r = asst.getBoundingClientRect();
+      if (r.top > window.innerHeight * 0.65 || r.bottom < 0) {
+        asst.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+    tema?.focus({ preventScroll: true });
+  }, 40);
 }
 function createTipoAtual() {
   if (createState.tipoId) return (createState.tipos?.tipos || []).find((t) => t.id === createState.tipoId) || null;
@@ -591,18 +709,44 @@ function createPickType(id) {
   createState.tipoId = id; createState.inspiracaoSlug = ''; createState.inspiracaoAutor = '';
   createState.roteiro = null; createState.check = null; createState.erro = '';
   renderHomeView();
-  setTimeout(() => document.getElementById('crTema')?.focus(), 30);
+  focusCreateAssistant();
 }
 function createPickInspiration(slug, autor) {
   createState.tipoId = ''; createState.inspiracaoSlug = slug; createState.inspiracaoAutor = autor || slug;
   createState.verTodos = false; createState.roteiro = null; createState.check = null;
   renderHomeView();
-  setTimeout(() => document.getElementById('crTema')?.focus(), 30);
+  focusCreateAssistant();
 }
 function createToggleAll(v) {
   createState.verTodos = v;
   if (v && !inspState.data && !inspState.loading) inspLoad(true);
   renderHomeView();
+}
+function pickBestTypeForTopic(text) {
+  const tipos = createState.tipos?.tipos || [];
+  if (!tipos.length) return '';
+  const has = (id) => tipos.some((t) => t.id === id);
+  const q = String(text || '').toLowerCase();
+  if (/(dado|gr[aá]fico|m[eé]trica|n[uú]mero|cresc|faturamento|porcent)/.test(q) && has('dados')) return 'dados';
+  if (/(antes|depois|compar|diferen[cç]a|jeito errado|jeito certo)/.test(q) && has('antes-depois')) return 'antes-depois';
+  if (/(passo|etapa|linha do tempo|hist[oó]ria|evolu[cç][aã]o|cronolog)/.test(q) && has('linha-do-tempo')) return 'linha-do-tempo';
+  if (/(papel|colagem|recort)/.test(q) && has('papel')) return 'papel';
+  if (/(part[ií]cula|[oó]rbita|rede|conex[aã]o|sistema)/.test(q) && has('particulas')) return 'particulas';
+  if (/(tipografia|palavra|frase|manifesto|impacto)/.test(q) && has('tipografia')) return 'tipografia';
+  if (/(lan[cç]amento|an[uú]ncio|clipe|promo|produto)/.test(q) && has('clipe')) return 'clipe';
+  return has('lousa') ? 'lousa' : tipos[0].id;
+}
+function createQuickStart() {
+  if (!createState.tema.trim() && !createState.referencia?.texto) {
+    showToast('Conte sobre o que é o vídeo primeiro.');
+    document.getElementById('crTema')?.focus();
+    return;
+  }
+  if (!createTipoAtual()) {
+    const chosen = pickBestTypeForTopic(createState.tema);
+    if (chosen) createState.tipoId = chosen;
+  }
+  createWriteScript();
 }
 function createResetType() { createState.tipoId = ''; createState.inspiracaoSlug = ''; createState.roteiro = null; createState.check = null; renderHomeView(); }
 function createSet(field, value, rerender = false) { createState[field] = value; if (rerender) renderHomeView(); }
@@ -776,8 +920,22 @@ function crAssistantHtml() {
   const brandOpts = brands.map((b) => `<option value="${escHtml(b.id)}" ${createState.marca === b.id ? 'selected' : ''}>${escHtml(b.name)}</option>`).join('');
   const aiList = (capabilities?.aiProviders || []);
   const msg = (html, who = 'ia') => `<div class="cr-msg ${who}">${html}</div>`;
-  let out = msg(tipo ? `Tipo de vídeo: <b>${escHtml(tipo.nome)}</b> <button type="button" class="ghost sm" onclick="createResetType()">trocar</button>` : 'Oi! <b>Que tipo de vídeo você quer?</b> Escolha um estilo ao lado. Cada um foi montado a partir de vídeos reais feitos com IA.');
-  if (!tipo) return out;
+  let out = msg(tipo ? `Tipo de vídeo: <b>${escHtml(tipo.nome)}</b> <button type="button" class="ghost sm" onclick="createResetType()">trocar</button>` : 'Oi! <b>Que tipo de vídeo você quer?</b> Escolha um estilo ao lado ou já me conte o assunto abaixo:');
+  if (!tipo) {
+    return out + `<div class="cr-form">
+      <textarea id="crTema" rows="3" placeholder="Conte o assunto aqui (ex.: 3 passos para organizar a semana). Enter envia." oninput="createSet('tema',this.value)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();createQuickStart();}">${escHtml(createState.tema)}</textarea>
+      <div class="cr-row">
+        <div class="cr-field-grp">
+          <label class="cs-label" for="crMarca">Marca</label>
+          <select id="crMarca" onchange="createSet('marca',this.value)">${brandOpts}</select>
+        </div>
+        ${aiList.length > 1 ? `<div class="cr-field-grp"><label class="cs-label" for="crAiProv">IA</label><select id="crAiProv" onchange="setAiProvider(this.value)">${aiList.map((p) => `<option value="${escHtml(p.id)}" ${selectedAiProvider === p.id ? 'selected' : ''}>${escHtml(p.label)}</option>`).join('')}</select></div>` : ''}
+      </div>
+      <button type="button" class="accent-btn" onclick="createQuickStart()" ${createState.escrevendo ? 'disabled' : ''}>${createState.escrevendo ? '<span class="spinner"></span> Escrevendo o roteiro...' : 'Escrever roteiro com IA'}</button>
+      ${!aiList.length ? '<p class="cs-error">Nenhuma IA conectada. Entre no Claude Code, Codex ou Gemini CLI para escrever o roteiro.</p>' : ''}
+      ${createState.erro ? `<p class="cs-error">${escHtml(createState.erro)}</p>` : ''}
+    </div>`;
+  }
 
   if (createState.iniciado && createState.voz === 'gravo') {
     const r = createState.roteiro;
@@ -802,7 +960,7 @@ function crAssistantHtml() {
       <button type="button" role="tab" class="tab ${createState.assuntoModo === 'exemplo' ? 'active' : ''}" onclick="createSet('assuntoModo','exemplo',true)">Usar um vídeo de exemplo</button>
     </div>
     ${createState.assuntoModo === 'tema'
-      ? `<textarea id="crTema" rows="3" placeholder="Ex.: como organizar a semana em 3 passos" oninput="createSet('tema',this.value)">${escHtml(createState.tema)}</textarea>`
+      ? `<textarea id="crTema" rows="3" placeholder="Ex.: como organizar a semana em 3 passos (Enter envia)" oninput="createSet('tema',this.value)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();createWriteScript();}">${escHtml(createState.tema)}</textarea>`
       : `<div class="insp-bar"><input type="url" placeholder="Link do Reels, TikTok ou Shorts" value="${escHtml(createState.refUrl)}" oninput="createSet('refUrl',this.value)"><button type="button" class="sm" onclick="createAnalyzeUrl()" ${createState.analisando ? 'disabled' : ''}>Ler</button></div>
          <label class="ghost sm cr-file">ou enviar um arquivo de vídeo<input type="file" accept="video/*" hidden onchange="createAnalyzeFile(this)"></label>
          ${createState.analisando ? '<p class="cs-hint"><span class="spinner"></span> Lendo o vídeo e extraindo a fala...</p>' : ''}
@@ -814,9 +972,11 @@ function crAssistantHtml() {
       ${[15, 30, 45, 60].map((d) => `<button type="button" class="cmd-chip ${createState.duracao === d ? 'active' : ''}" onclick="createSet('duracao',${d},true)">${d} s</button>`).join('')}
     </div>
     <div class="cr-row">
-      <label class="cs-label" for="crMarca">Marca</label>
-      <select id="crMarca" onchange="createSet('marca',this.value)">${brandOpts}</select>
-      ${aiList.length > 1 ? `<select aria-label="IA que escreve" onchange="setAiProvider(this.value)">${aiList.map((p) => `<option value="${escHtml(p.id)}" ${selectedAiProvider === p.id ? 'selected' : ''}>${escHtml(p.label)}</option>`).join('')}</select>` : ''}
+      <div class="cr-field-grp">
+        <label class="cs-label" for="crMarca">Marca</label>
+        <select id="crMarca" onchange="createSet('marca',this.value)">${brandOpts}</select>
+      </div>
+      ${aiList.length > 1 ? `<div class="cr-field-grp"><label class="cs-label" for="crAiProv2">IA</label><select id="crAiProv2" onchange="setAiProvider(this.value)">${aiList.map((p) => `<option value="${escHtml(p.id)}" ${selectedAiProvider === p.id ? 'selected' : ''}>${escHtml(p.label)}</option>`).join('')}</select></div>` : ''}
     </div>
     <fieldset class="cr-voices"><legend class="cs-label">Como vai ter voz?</legend>
       ${createVoiceOptions().map((v) => `<label class="cr-voice ${createState.voz === v.id ? 'active' : ''} ${v.ok ? '' : 'off'}"><input type="radio" name="crVoz" value="${v.id}" ${createState.voz === v.id ? 'checked' : ''} ${v.ok ? '' : 'disabled'} onchange="createSet('voz','${v.id}',true)"><span><b>${escHtml(v.nome)}</b><small>${escHtml(v.desc)}</small></span></label>`).join('')}
@@ -864,9 +1024,10 @@ function renderHomeView() {
   const data = createState.tipos;
   const left = createState.verTodos
     ? `<div class="section-bar"><h3>Todos os vídeos do catálogo</h3><button type="button" class="ghost sm" onclick="createToggleAll(false)">Voltar aos tipos</button></div>${renderInspirations()}`
-    : `<div class="cr-types">${(data?.tipos || []).map(crTypeCard).join('') || '<div class="empty">Carregando tipos...</div>'}</div>
+    : `${data && !data.catalogo ? `<div class="insp-promo"><span>${inspState.syncing ? '<span class="spinner"></span> Baixando prévias do catálogo (cerca de 800 KB)...' : 'Baixe o catálogo de inspirações para ver as prévias reais de cada tipo de vídeo.'}${inspState.error ? ` <span class="cs-error">(${escHtml(inspState.error)})</span>` : ''}</span><button type="button" class="primary sm" onclick="inspSync()" ${inspState.syncing ? 'disabled' : ''}>${inspState.syncing ? 'Baixando...' : 'Baixar catálogo'}</button></div>` : ''}
+       <div class="cr-types">${(data?.tipos || []).map(crTypeCard).join('') || '<div class="empty">Carregando tipos...</div>'}</div>
        <div class="cr-more">
-         ${data?.catalogo ? `<button type="button" class="ghost" onclick="createToggleAll(true)">Ver todos os ${data.totalCatalogo} vídeos e escolher outro estilo</button>` : `<button type="button" class="ghost" onclick="inspSync().then(()=>{createState.tipos=null;loadCreateTypes();})">Baixar o catálogo para ver as prévias (cerca de 800 KB)</button>`}
+         ${data?.catalogo ? `<button type="button" class="ghost" onclick="createToggleAll(true)">Ver todos os ${data.totalCatalogo} vídeos e escolher outro estilo</button>` : `<button type="button" class="primary sm" onclick="inspSync()" ${inspState.syncing ? 'disabled' : ''}>${inspState.syncing ? 'Baixando catálogo...' : 'Baixar o catálogo para ver as prévias (cerca de 800 KB)'}</button>`}
          <span class="cs-hint">Prévias: awesome-opus5-5-videos (MIT). Os vídeos pertencem aos autores; a IA usa só o estilo.</span>
        </div>`;
   const recent = projects.slice(0, 6).map((p) => `<button type="button" class="cr-recent" onclick="openProjectInEditor('${escHtml(p.slug)}')"><b>${escHtml(p.slug)}</b><span>${Number(p.duration || 0).toFixed(0)} s · ${p.sceneCount} cenas${p.exportsCount ? ' · MP4' : ''}</span></button>`).join('');
@@ -876,7 +1037,7 @@ function renderHomeView() {
         <div class="hub-head">
           <div>
             <h2>Criar vídeo</h2>
-            <p>Escolha o tipo de vídeo, diga o assunto e a IA escreve o roteiro. Você revisa e ela monta o vídeo.</p>
+            <p>Escolha o estilo, conte o assunto e revise o roteiro antes de gerar.</p>
           </div>
           ${crStepper()}
         </div>
@@ -4382,7 +4543,7 @@ function renderTimeline(v, qa, d) {
             </div>
             <div style="display:flex;align-items:center;gap:2px">
               <button type="button" class="mt-eye" onclick="setTimelineZoom(Math.max(1,timelineZoom-0.5))" title="Diminuir zoom">${ICONS.zoomOut}</button>
-              <input id="nleZoomRange" type="range" min="1" max="4" step="0.5" value="${timelineZoom}" oninput="setTimelineZoom(this.value)" style="width:42px">
+              <input id="nleZoomRange" type="range" min="1" max="4" step="0.5" value="${timelineZoom}" oninput="setTimelineZoom(this.value)" style="width:34px">
               <button type="button" class="mt-eye" onclick="setTimelineZoom(Math.min(4,timelineZoom+0.5))" title="Aumentar zoom">${ICONS.zoomIn}</button>
             </div>
           </div>
@@ -4690,7 +4851,7 @@ function renderDetail() {
               <button type="button" class="rm-mode-btn ${playerMode==='exports'?'active':''}" onclick="playerMode='exports';renderDetail()">Player NLE</button>
               <button type="button" class="rm-mode-btn ${playerMode==='studio'?'active':''}" onclick="playerMode='studio';refreshStudioStatus().then(renderDetail)">Studio Ao Vivo ${studioUp ? '●' : ''}</button>
             </div>
-            ${mp4Exports.length ? `<select onchange="pickExport(this.value)" style="height:28px;padding:0 8px;font-size:11.5px;max-width:128px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${mp4Exports.map((f) => `<option value="${escHtml(f)}" ${f===selectedExport?'selected':''}>${escHtml(f)}</option>`).join('')}</select>
+            ${mp4Exports.length ? `<select onchange="pickExport(this.value)" style="height:28px;padding:0 22px 0 8px;font-size:11.5px;max-width:168px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${mp4Exports.map((f) => `<option value="${escHtml(f)}" ${f===selectedExport?'selected':''}>${escHtml(f)}</option>`).join('')}</select>
             <a class="btn-link" style="height:28px;padding:0 9px;font-size:11.5px;white-space:nowrap" href="/api/media/${encodeURIComponent(d.slug)}/exports/${encodeURIComponent(selectedExport)}" download>Baixar</a>` : ''}
             ${playerMode==='studio' && studioUp ? `<button type="button" class="icon-btn" onclick="document.getElementById('studioIframe').src='http://localhost:4567/?t='+Date.now()" title="Recarregar Studio">${ICONS.refresh}</button>` : ''}
             <button type="button" class="rm-danger-btn" onclick="deleteProject('${escHtml(d.slug)}')" title="Excluir projeto ${escHtml(d.slug)}">
@@ -4721,7 +4882,7 @@ function renderDetail() {
           <div class="rm-transport-grp">
             <button type="button" id="nleLoopBtn" class="rm-tbtn ${nleLoop?'active':''}" onclick="toggleNleLoop()" title="Repetir">${ICONS.loop}</button>
             <button type="button" id="nleMuteBtn" class="rm-tbtn ${nleMuted?'active':''}" onclick="toggleNleMute()" title="Silenciar">${nleMuted ? ICONS.volOff : ICONS.volOn}</button>
-            <button type="button" id="nleInOutBtn" class="rm-tbtn ${inOutEnabled?'active':''}" onclick="toggleInOutRange()" title="Loop na cena atual">[ ]</button>
+            <button type="button" id="nleInOutBtn" class="rm-tbtn ${inOutEnabled?'active':''}" onclick="toggleInOutRange()" title="Loop na cena atual"><svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4H5v16h3"/><path d="M16 4h3v16h-3"/></svg></button>
             <button type="button" class="rm-tbtn" onclick="seekTo(0,true)" title="Início">${ICONS.skipBack}</button>
             <button type="button" class="rm-tbtn" onclick="stepFrame(-1)" title="Voltar 1 quadro">${ICONS.stepPrev}</button>
             <button type="button" class="rm-play-btn" id="nlePlayBtn" onclick="toggleNlePlay()" title="Reproduzir ou pausar (Espaço)">${ICONS.play}</button>
@@ -5103,7 +5264,7 @@ async function inspLoad(reset = true) {
   if (inspState.loading) return;
   inspState.loading = true;
   if (reset) { inspState.offset = 0; inspState.itens = []; }
-  const qs = new URLSearchParams({ q: inspState.q, categoria: inspState.categoria, so2d: inspState.so2d ? '1' : '0', offset: String(inspState.offset), limit: '24' });
+  const qs = new URLSearchParams({ q: inspState.q, categoria: inspState.categoria, so2d: inspState.so2d ? '1' : '0', offset: String(inspState.offset), limit: '1000' });
   try {
     const res = await api('/api/inspiracoes?' + qs.toString());
     inspState.data = res;
@@ -5117,8 +5278,10 @@ async function inspSync() {
   inspState.syncing = true; inspState.error = ''; renderActiveView();
   const res = await api('/api/inspiracoes/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch((e) => ({ ok: false, error: String(e.message || e) }));
   inspState.syncing = false;
-  if (!res.ok) { inspState.error = res.error || 'Falha ao baixar o catálogo.'; renderActiveView(); return; }
+  if (!res.ok) { inspState.error = res.error || 'Falha ao baixar o catálogo.'; showToast(inspState.error); renderActiveView(); return; }
   showToast(`Catálogo baixado: ${res.total} vídeos.`);
+  createState.tipos = null;
+  loadCreateTypes();
   inspLoad(true);
 }
 function inspMore() { inspState.offset += 24; inspLoad(false); }
@@ -5165,7 +5328,7 @@ function inspImg(it, lazy) {
   const first = safeHref(it.preview) || safeHref(it.poster);
   if (!first) return '<div class="insp-noimg">sem prévia</div>';
   const fb = it.preview && it.poster ? safeHref(it.poster) : '';
-  return `<img src="${first}" ${fb ? `data-fb="${fb}" onerror="if(this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb='';}else{this.replaceWith(Object.assign(document.createElement('div'),{className:'insp-noimg',textContent:'sem prévia'}));}"` : ''} alt="Prévia do vídeo de @${escHtml(it.autor)}" ${lazy ? 'loading="lazy"' : ''} referrerpolicy="no-referrer">`;
+  return `<img src="${first}" ${fb ? `data-fb="${fb}"` : ''} onerror="if(this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb='';}else{this.replaceWith(Object.assign(document.createElement('div'),{className:'insp-noimg',textContent:'prévia indisponível'}));}" alt="Prévia do vídeo de @${escHtml(it.autor)}" ${lazy ? 'loading="lazy"' : ''} referrerpolicy="no-referrer">`;
 }
 const safeHref = (u) => (/^https:\/\/(x\.com|twitter\.com|skillry\.dev|media\.skillry\.dev|github\.com)\//.test(String(u || '')) ? escHtml(u) : '');
 
@@ -5214,7 +5377,6 @@ function renderInspirations() {
     <div class="cs-hint">${d ? `${d.total} vídeo(s)` : ''}${inspState.loading ? ' · carregando...' : ''}</div>
     ${detail}
     <div class="insp-grid">${cards || '<p class="cs-hint">Nada encontrado. Tente outro termo.</p>'}</div>
-    ${d && inspState.itens.length < d.total ? `<button type="button" class="sm" onclick="inspMore()" ${inspState.loading ? 'disabled' : ''}>Mostrar mais</button>` : ''}
     <p class="cs-hint">Prévias e prompts: <a href="https://github.com/yihui-dev/awesome-opus5-5-videos" target="_blank" rel="noopener noreferrer">awesome-opus5-5-videos</a> (MIT). Os vídeos pertencem aos autores; a IA usa só o estilo e o movimento como referência.</p>
   </div>`;
 }
@@ -5243,7 +5405,7 @@ function renderVersionBar(d, v) {
   return `<div class="vb">
     <div class="vb-row">
       <span class="vb-info"><b>${escHtml(v.tipo?.nome || 'Sem tipo')}</b> · ${layoutAtual}${custoTxt ? ` · <button type="button" class="linklike" onclick="versionState.showCost=!versionState.showCost;renderDetail()">${escHtml(custoTxt)}</button>` : ''}</span>
-      <button type="button" class="sm ${versionState.open ? '' : 'primary'}" onclick="versionState.open=!versionState.open;renderDetail()">Trocar tipo ou layout</button>
+      <button type="button" class="sm" onclick="versionState.open=!versionState.open;renderDetail()">Trocar tipo ou layout</button>
     </div>
     ${versionState.showCost ? custoHtml(c, 'Custo deste vídeo') : ''}
     ${panel}
@@ -5416,7 +5578,7 @@ function renderChannelsView() {
 
   let main = '';
   if (!canais.length) {
-    main = `<div class="ch-empty"><h3>Acompanhe perfis do Instagram</h3><p>Siga os perfis que inspiram você. O estúdio confere uma vez por dia, mostra os Reels novos e os que estão indo muito melhor que o normal do perfil, e transforma qualquer um em roteiro analisado na sua biblioteca.</p></div>`;
+    main = `<div class="ch-empty"><svg class="ico-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--accent)"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="0.7" fill="currentColor"/></svg><h3>Acompanhe perfis do Instagram</h3><p>Siga os perfis que inspiram você. O estúdio confere uma vez por dia, mostra os Reels novos e os que estão indo muito melhor que o normal do perfil, e transforma qualquer um em roteiro analisado na sua biblioteca.</p><button type="button" class="accent-btn sm" onclick="document.querySelector('.ch-add input')?.focus()">Seguir primeiro perfil</button></div>`;
   } else if (sel) {
     const ps = chState.posts?.posts || [];
     const st = chState.posts?.stats || {};
@@ -5474,7 +5636,7 @@ function renderChannelsView() {
 
   pane.innerHTML = `<div class="ch-view">
     <section class="ch-side">
-      <div class="ch-add"><input type="text" placeholder="@perfil ou link do perfil" value="${escHtml(chState.novo)}" oninput="chState.novo=this.value" onkeydown="if(event.key==='Enter')chAdd()"><button type="button" class="primary sm" onclick="chAdd()">Seguir</button></div>
+      <div class="ch-add"><input type="text" placeholder="@perfil ou link do perfil" value="${escHtml(chState.novo)}" oninput="chState.novo=this.value" onkeydown="if(event.key==='Enter')chAdd()"><button type="button" class="accent-btn sm" onclick="chAdd()">Seguir</button></div>
       <div class="ch-list">${lista || '<p class="cs-hint">Nenhum perfil ainda.</p>'}</div>
       <div class="ch-foot">
         <button type="button" class="sm" onclick="chRefresh()" ${busyAll ? 'disabled' : ''}>${busyAll ? '<span class="spinner"></span> Conferindo...' : 'Atualizar agora'}</button>

@@ -653,12 +653,12 @@ export async function handleDashboardRequest(root, req, res) {
     // Rotas da Biblioteca de Vídeos de Referência
     if (req.method === 'GET' && p === '/api/library/references') {
       const data = listReferences(root, {
-        q: u.searchParams.get('q') || '',
-        platform: u.searchParams.get('platform') || 'all',
-        language: u.searchParams.get('language') || 'all',
-        used: u.searchParams.get('used') || 'all',
-        favorite: u.searchParams.get('favorite') === '1' || u.searchParams.get('favorite') === 'true',
-        tag: u.searchParams.get('tag') || '',
+        q: url.searchParams.get('q') || '',
+        platform: url.searchParams.get('platform') || 'all',
+        language: url.searchParams.get('language') || 'all',
+        used: url.searchParams.get('used') || 'all',
+        favorite: url.searchParams.get('favorite') === '1' || url.searchParams.get('favorite') === 'true',
+        tag: url.searchParams.get('tag') || '',
       });
       sendJson(res, 200, { ok: true, ...data });
       return;
