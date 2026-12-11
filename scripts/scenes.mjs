@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {recordingStyle} from './style.mjs';
 import {PLATFORM_SAFE_ZONES, universalSafeZone} from './auto_frame.mjs';
-import {ensureThreeVendor, buildStage3DSubcomp, buildCutoutLayerSubcomp, buildVirtualStudio3DSubcomp} from './scenes_3d.mjs';
+import {ensureThreeVendor, buildStage3DSubcomp, buildCutoutLayerSubcomp, buildVirtualStudio3DSubcomp, buildLiveCursorSubcomp, buildCloneRowSubcomp, buildOrbitRingSubcomp, buildCodeBodySubcomp} from './scenes_3d.mjs';
 import {normalizePersonTrack, personTrackTimeline} from './person_track.mjs';
 import {CODE_SCENE_RUNTIME, readCodeSceneFile, probeCodeScene, codeSceneScript, themePalette, sceneWords} from './code_scene.mjs';
 
@@ -289,8 +289,8 @@ export function buildScenes(project, c) {
     },
   };
 
-  const FULL_MODES = new Set(['person-kinetic', 'broll-full', 'pip-demo', 'floating-overlay', 'stage-3d-full', 'cutout-layer', 'virtual-studio-3d']);
-  const ADV_MODES = new Set(['stage-3d', 'stage-3d-full', 'cutout-layer', 'virtual-studio-3d']);
+  const FULL_MODES = new Set(['person-kinetic', 'broll-full', 'pip-demo', 'floating-overlay', 'stage-3d-full', 'cutout-layer', 'virtual-studio-3d', 'live-cursor', 'clone-row', 'orbit-ring', 'code-body']);
+  const ADV_MODES = new Set(['stage-3d', 'stage-3d-full', 'cutout-layer', 'virtual-studio-3d', 'live-cursor', 'clone-row', 'orbit-ring', 'code-body']);
   const fullCode = [], brollVideos = [], advHosts = [];
   let fullHtml = '';
   const fFrom = (sel, a, b, t) => fullCode.push(`tl.fromTo(${J(sel)},${J(a)},${J({...b, immediateRender:false})},${r2(t)});`);
@@ -323,6 +323,29 @@ export function buildScenes(project, c) {
       let mediaEl = '';
       if (kind === 'video') {
         brollVideos.push({id:`${id}-vid`, src, start:s.start, dur:s.end - s.start});
+      } else if (isLiveCursor) {
+        safeAsset(s.src, 'live-cursor.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'live-cursor.bgSrc');
+        ev(start, 'scene', 'live-cursor');
+        const compHtml = buildLiveCursorSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isCloneRow) {
+        safeAsset(s.src, 'clone-row.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'clone-row.bgSrc');
+        ev(start, 'scene', 'clone-row');
+        const compHtml = buildCloneRowSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isOrbitRing) {
+        safeAsset(s.src, 'orbit-ring.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'orbit-ring.bgSrc');
+        ev(start, 'scene', 'orbit-ring');
+        const compHtml = buildOrbitRingSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isCodeBody) {
+        safeAsset(s.src, 'code-body.src');
+        ev(start, 'scene', 'code-body');
+        const compHtml = buildCodeBodySubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
       } else {
         const zoom = N(s.zoom ?? 1.09, 'broll-full.zoom');
         fFrom(`#${id}-bg`, {scale:1.0}, {scale:zoom, duration:Math.max(.5, s.end - s.start), ease:'none'}, s.start);
@@ -361,6 +384,29 @@ export function buildScenes(project, c) {
           return `<div id="${id}-r${k}" class="fo-row rv ${s.highlightRow === k ? 'is-hl' : ''}">${row.map((cell, ci) => `<span class="${ci === row.length - 1 ? 'fo-num' : ''}">${E(cell)}</span>`).join('')}</div>`;
         }).join('');
         body = `<div class="fo-table">${heads}${rowsHtml}</div>`;
+      } else if (isLiveCursor) {
+        safeAsset(s.src, 'live-cursor.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'live-cursor.bgSrc');
+        ev(start, 'scene', 'live-cursor');
+        const compHtml = buildLiveCursorSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isCloneRow) {
+        safeAsset(s.src, 'clone-row.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'clone-row.bgSrc');
+        ev(start, 'scene', 'clone-row');
+        const compHtml = buildCloneRowSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isOrbitRing) {
+        safeAsset(s.src, 'orbit-ring.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'orbit-ring.bgSrc');
+        ev(start, 'scene', 'orbit-ring');
+        const compHtml = buildOrbitRingSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isCodeBody) {
+        safeAsset(s.src, 'code-body.src');
+        ev(start, 'scene', 'code-body');
+        const compHtml = buildCodeBodySubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
       } else {
         body = `<p class="fo-text">${E(s.text ?? '')}</p>${s.note ? `<p class="fo-note">${E(s.note)}</p>` : ''}`;
       }
@@ -393,7 +439,11 @@ export function buildScenes(project, c) {
       const dur = end - start;
       const isStage3d = s.type === 'stage-3d' || s.type === 'stage-3d-full';
       const isVirtualStudio = s.type === 'virtual-studio-3d';
-      const compId = `${id}-${isStage3d ? '3d' : isVirtualStudio ? 'vstudio' : 'cutout'}`;
+      const isLiveCursor = s.type === 'live-cursor';
+      const isCloneRow = s.type === 'clone-row';
+      const isOrbitRing = s.type === 'orbit-ring';
+      const isCodeBody = s.type === 'code-body';
+      const compId = `${id}-${isStage3d ? '3d' : isVirtualStudio ? 'vstudio' : isLiveCursor ? 'cursor' : isCloneRow ? 'clonerow' : isOrbitRing ? 'orbit' : isCodeBody ? 'codebody' : 'cutout'}`;
       const compH = isFull ? 1920 : H;
       if (isStage3d) {
         (s.cards ?? []).forEach((card, k) => {
@@ -408,6 +458,29 @@ export function buildScenes(project, c) {
         ev(start, 'scene', 'virtual-studio-3d');
         (s.backLines ?? []).forEach((l) => ev(start + Number(l.at ?? 0), 'line', l.text));
         const compHtml = buildVirtualStudio3DSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isLiveCursor) {
+        safeAsset(s.src, 'live-cursor.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'live-cursor.bgSrc');
+        ev(start, 'scene', 'live-cursor');
+        const compHtml = buildLiveCursorSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isCloneRow) {
+        safeAsset(s.src, 'clone-row.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'clone-row.bgSrc');
+        ev(start, 'scene', 'clone-row');
+        const compHtml = buildCloneRowSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isOrbitRing) {
+        safeAsset(s.src, 'orbit-ring.src');
+        if (s.bgSrc) safeAsset(s.bgSrc, 'orbit-ring.bgSrc');
+        ev(start, 'scene', 'orbit-ring');
+        const compHtml = buildOrbitRingSubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
+        fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
+      } else if (isCodeBody) {
+        safeAsset(s.src, 'code-body.src');
+        ev(start, 'scene', 'code-body');
+        const compHtml = buildCodeBodySubcomp({compId, scene: s, width: 1080, height: 1920, duration: dur, theme: {background: B, foreground: F, accent: A, secondary: S}, fontCss: subFont});
         fs.writeFileSync(path.join(project, 'compositions', `${compId}.html`), compHtml);
       } else {
         safeAsset(s.src, 'cutout-layer.src');
@@ -571,6 +644,10 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
       'stage-3d-full': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
       'cutout-layer': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
       'virtual-studio-3d': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
+      'live-cursor': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
+      'clone-row': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
+      'orbit-ring': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
+      'code-body': {upper:0, clip:'inset(0px 0px 0px 0px round 0px)', x:0, y:-340, scale:1, capY:0},
       'pip-demo': {upper:0, clip:'inset(580px 36px 800px 724px round 28px)', x:344, y:-580, scale:0.42, capY:0},
     };
     modeTimeline.forEach((m, idx) => {

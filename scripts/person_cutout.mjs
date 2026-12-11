@@ -7,7 +7,54 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const SEGMENT_PY = path.join(path.dirname(fileURLToPath(import.meta.url)), 'segment_person.py');
+const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
+const SEGMENT_PY = path.join(SCRIPTS_DIR, 'segment_person.py');
+const INPAINT_PY = path.join(SCRIPTS_DIR, 'inpaint_bg.py');
+const REPO_ROOT = path.resolve(SCRIPTS_DIR, '..');
+
+function resolveInpaintPython() {
+  const candidates = [
+    path.join(REPO_ROOT, '.venv-inpaint', 'bin', 'python'),
+    path.join(REPO_ROOT, '.venv-inpaint', 'Scripts', 'python.exe'),
+    'python3',
+  ];
+  for (const py of candidates) {
+    if (py === 'python3' || fs.existsSync(py)) return py;
+  }
+  return 'python3';
+}
+
+export function generateCleanPlate(framePath, maskPath, outputPath) {
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  const py = resolveInpaintPython();
+  const res = spawnSync(
+    py,
+    [INPAINT_PY, '--image', framePath, '--mask', maskPath, '--output', outputPath, '--dilate', '22'],
+    { encoding: 'utf8', timeout: 120000 }
+  );
+  if (res.status === 0 && fs.existsSync(outputPath)) {
+    const line = (res.stdout || '').trim().split('\n').pop() || '';
+    const method = line.includes(':lama:') ? 'lama' : line.includes(':cv2:') ? 'cv2' : 'python';
+    return { ok: true, outputPath, method };
+  }
+  // Fallback leve via FFmpeg se LaMa/OpenCV não estiver disponível
+  const ff = spawnSync(
+    'ffmpeg',
+    [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-i', framePath,
+      '-i', maskPath,
+      '-filter_complex', '[0:v]boxblur=28:4[blur];[1:v][0:v]scale2ref[m][orig];[orig][blur][m]maskedmerge',
+      '-frames:v', '1',
+      outputPath,
+    ],
+    { encoding: 'utf8', timeout: 30000 }
+  );
+  if (ff.status === 0 && fs.existsSync(outputPath)) {
+    return { ok: true, outputPath, method: 'ffmpeg-blur' };
+  }
+  return { ok: false, error: res.stderr?.trim() || ff.stderr?.trim() || 'Falha ao gerar clean plate.' };
+}
 
 function probeDimensions(videoPath) {
   const res = spawnSync(
@@ -172,9 +219,22 @@ export function generatePersonCutout(inputVideo, outputPackedMp4, opts = {}) {
     }
 
     const outMeta = probeDimensions(outputPackedMp4);
+    let cleanBg = null;
+    if (opts.cleanBgPath) {
+      const rgbFiles = fs.readdirSync(rgbDir).filter((f) => /^f_\d+\.jpg$/i.test(f)).sort();
+      const pick = rgbFiles[Math.min(4, Math.max(0, rgbFiles.length - 1))];
+      if (pick) {
+        const maskFile = pick.replace(/\.jpg$/i, '.png');
+        const maskAbs = path.join(maskDir, maskFile);
+        if (fs.existsSync(maskAbs)) {
+          cleanBg = generateCleanPlate(path.join(rgbDir, pick), maskAbs, opts.cleanBgPath);
+        }
+      }
+    }
     return {
       ok: true,
       outputPath: outputPackedMp4,
+      cleanBg,
       frames: segStats.segmented,
       method: segStats.method,
       fps,
@@ -199,9 +259,12 @@ export function cutoutProjectRecording(projectDir, opts = {}) {
   const recPath = path.join(projectDir, c.recording);
   const outRel = opts.outputRel || 'assets/cutout-packed.mp4';
   const outAbs = path.join(projectDir, outRel);
+  const cleanBgRel = opts.cleanBgRel || 'assets/clean-bg.png';
+  const cleanBgAbs = path.join(projectDir, cleanBgRel);
 
-  const res = generatePersonCutout(recPath, outAbs, opts);
+  const res = generatePersonCutout(recPath, outAbs, { ...opts, cleanBgPath: cleanBgAbs });
   c.cutout = outRel;
+  if (res.cleanBg?.ok) c.cleanBg = cleanBgRel;
   fs.writeFileSync(videoJsonPath, JSON.stringify(c, null, 2) + '\n');
-  return { ...res, relativePath: outRel };
+  return { ...res, relativePath: outRel, cleanBgRelativePath: res.cleanBg?.ok ? cleanBgRel : null };
 }

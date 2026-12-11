@@ -26,6 +26,7 @@
     "export:zip": "node scripts/studio.mjs export-zip",
     "stop": "node scripts/studio.mjs stop",
     "setup:submodules": "git submodule update --init",
+    "setup:inpaint": "uv venv --python 3.12 .venv-inpaint && uv pip install --python .venv-inpaint/bin/python simple-lama-inpainting pillow numpy",
     "doctor": "node scripts/studio.mjs doctor",
     "snapshot": "node scripts/studio.mjs snapshot",
     "studio:ui": "node scripts/dashboard.mjs",

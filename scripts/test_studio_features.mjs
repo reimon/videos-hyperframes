@@ -729,6 +729,117 @@ test('virtual-studio-3d gera subcomposição 3D com dissolução pixelada e Thre
   }
 });
 
+test('live-cursor gera subcomposição com clean plate, recorte da pessoa e cursor estilo Figma seek-safe', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    fs.writeFileSync(path.join(dir, 'assets', 'cutout-packed.mp4'), 'fake-mp4');
+    fs.writeFileSync(path.join(dir, 'assets', 'clean-bg.png'), 'fake-png');
+    videoJson.scenes = [
+      {
+        type: 'live-cursor',
+        start: 0,
+        end: 12,
+        src: 'assets/cutout-packed.mp4',
+        bgSrc: 'assets/clean-bg.png',
+        alphaFormat: 'packed',
+        cursorLabel: '7Mova',
+        dragX: 240,
+        dragY: 0,
+        dragScale: 1.03,
+        returnToOrigin: true,
+      },
+    ];
+    buildScenes(dir, videoJson);
+    const cursorHtml = fs.readFileSync(path.join(dir, 'compositions', 's1-cursor.html'), 'utf8');
+    const idxHtml = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.ok(cursorHtml.includes('<canvas id="cutoutCanvas"'));
+    assert.ok(cursorHtml.includes('class="lc-bg-img" src="assets/clean-bg.png"'));
+    assert.ok(cursorHtml.includes('class="lc-bbox"'));
+    assert.ok(cursorHtml.includes('class="lc-guide"'));
+    assert.ok(cursorHtml.includes('7Mova'));
+    assert.ok(cursorHtml.includes("window.addEventListener('hf-seek'"));
+    assert.ok(idxHtml.includes('data-composition-id="s1-cursor" data-composition-src="compositions/s1-cursor.html"'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('clone-row gera subcomposição com clones simétricos em perspectiva atrás do recorte', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    fs.writeFileSync(path.join(dir, 'assets', 'cutout-packed.mp4'), 'fake-mp4');
+    fs.writeFileSync(path.join(dir, 'assets', 'clean-bg.png'), 'fake-png');
+    videoJson.scenes = [
+      {
+        type: 'clone-row',
+        start: 0,
+        end: 6,
+        src: 'assets/cutout-packed.mp4',
+        bgSrc: 'assets/clean-bg.png',
+        alphaFormat: 'packed',
+        pairs: 3,
+        spreadX: 230,
+        stepScale: 0.78,
+        stagger: 0.14,
+      },
+    ];
+    buildScenes(dir, videoJson);
+    const cloneHtml = fs.readFileSync(path.join(dir, 'compositions', 's1-clonerow.html'), 'utf8');
+    const idxHtml = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.ok(cloneHtml.includes('<canvas id="cloneCanvas"'));
+    assert.ok(cloneHtml.includes('class="cr-bg-img" src="assets/clean-bg.png"'));
+    assert.ok(cloneHtml.includes('const PAIRS = 3'));
+    assert.ok(cloneHtml.includes("window.addEventListener('hf-seek'"));
+    assert.ok(idxHtml.includes('data-composition-id="s1-clonerow" data-composition-src="compositions/s1-clonerow.html"'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('orbit-ring e code-body geram subcomposições seek-safe com camadas do recorte', () => {
+  const { dir, videoJson } = makeTempProject();
+  try {
+    fs.writeFileSync(path.join(dir, 'assets', 'cutout-packed.mp4'), 'fake-mp4');
+    fs.writeFileSync(path.join(dir, 'assets', 'clean-bg.png'), 'fake-png');
+    videoJson.duration = 10;
+    videoJson.scenes = [
+      {
+        type: 'orbit-ring',
+        start: 0,
+        end: 5,
+        src: 'assets/cutout-packed.mp4',
+        bgSrc: 'assets/clean-bg.png',
+        alphaFormat: 'packed',
+        ringText: 'DUBLO STUDIO • ',
+      },
+      {
+        type: 'code-body',
+        start: 5,
+        end: 10,
+        src: 'assets/cutout-packed.mp4',
+        alphaFormat: 'packed',
+        codeText: 'const x = 1;',
+        cols: 60,
+        rows: 84,
+      },
+    ];
+    buildScenes(dir, videoJson);
+    const orbitHtml = fs.readFileSync(path.join(dir, 'compositions', 's1-orbit.html'), 'utf8');
+    const codeHtml = fs.readFileSync(path.join(dir, 'compositions', 's2-codebody.html'), 'utf8');
+    const idxHtml = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.ok(orbitHtml.includes('<canvas id="orbitCanvas"'));
+    assert.ok(orbitHtml.includes('DUBLO STUDIO'));
+    assert.ok(orbitHtml.includes("window.addEventListener('hf-seek'"));
+    assert.ok(codeHtml.includes('<canvas id="codeCanvas"'));
+    assert.ok(codeHtml.includes('const x = 1;'));
+    assert.ok(codeHtml.includes("window.addEventListener('hf-seek'"));
+    assert.ok(idxHtml.includes('data-composition-id="s1-orbit" data-composition-src="compositions/s1-orbit.html"'));
+    assert.ok(idxHtml.includes('data-composition-id="s2-codebody" data-composition-src="compositions/s2-codebody.html"'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('interpretNleCommand aplica plano da IA em cenas, keywords e ações com rebuild', async () => {
   const { dir, videoJson } = makeTempProject();
   try {

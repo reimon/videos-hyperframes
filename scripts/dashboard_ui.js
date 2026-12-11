@@ -34,7 +34,7 @@ const SCENE_COLORS = {
   swap: '#d9913b', paths: '#a884d8', cta: '#df6c7d', chart: '#6395d8',
   tree: '#4cc38a', stat: '#dfb84b', media: '#8b92a1', 'person-kinetic': '#db8956',
   'broll-full': '#7b87d6', 'pip-demo': '#4cb5aa', 'floating-overlay': '#c97bc9',
-  'stage-3d': '#58a6d8', 'stage-3d-full': '#3f8fc4', 'cutout-layer': '#d6749e', 'virtual-studio-3d': '#a884d8', codigo: '#f59e0b'
+  'stage-3d': '#58a6d8', 'stage-3d-full': '#3f8fc4', 'cutout-layer': '#d6749e', 'virtual-studio-3d': '#a884d8', 'live-cursor': '#e5c158', 'clone-row': '#34d399', 'orbit-ring': '#f3e5ab', 'code-body': '#22c55e', codigo: '#f59e0b'
 };
 
 let appView = 'home'; // 'home' | 'clone' | 'editor'
@@ -455,6 +455,29 @@ async function useLibraryReferenceInClone(refId, { useTranslationIndex = -1, use
   }).catch(() => {});
 }
 
+async function copyLibraryVideoPath(refId) {
+  const item = (libraryState.items || []).find((x) => x.refId === refId);
+  const filePath = item?.videoPath || '';
+  if (!filePath) { showToast('Caminho do arquivo indisponível.'); return; }
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(filePath);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = filePath;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast('Caminho copiado: ' + filePath);
+  } catch {
+    showToast('Não foi possível copiar o caminho.');
+  }
+}
+
 function renderLibraryView() {
   const pane = document.getElementById('detailPane');
   const items = libraryState.items || [];
@@ -477,6 +500,11 @@ function renderLibraryView() {
             ${selected.sourceUrl ? `<a href="${escHtml(selected.sourceUrl)}" target="_blank" rel="noopener" style="font-size:12px;color:var(--accent);word-break:break-all">Abrir link original ↗</a>` : ''}
             ${selected.videoUrl ? `<a href="${escHtml(selected.videoUrl)}" download="${escHtml((selected.suggestedSlug || selected.refId) + '.mp4')}" style="font-size:12px;color:var(--fg-2)">Baixar MP4 ↓</a>` : ''}
           </div>
+          ${selected.videoPath ? `
+          <div style="display:flex;align-items:center;gap:6px;margin-top:2px;padding-top:8px;border-top:1px solid var(--border)">
+            <code title="${escHtml(selected.videoPath)}" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted);background:var(--bg-deep);padding:4px 7px;border-radius:6px;border:1px solid var(--border)">${escHtml(selected.videoPath)}</code>
+            <button type="button" class="sm" onclick="copyLibraryVideoPath('${escHtml(selected.refId)}')" title="Copiar caminho do arquivo no disco" style="flex-shrink:0">Copiar caminho</button>
+          </div>` : ''}
         </div>
       </div>
 
@@ -3976,19 +4004,19 @@ function selectScene(i) {
   if (sc && sc.start != null) seekTo(Number(sc.start), true);
 }
 
-const SCENE_TYPES = ['codigo','hook','statement','list','flow','swap','paths','cta','stat','chart','tree','media','person-kinetic','broll-full','pip-demo','floating-overlay','stage-3d','stage-3d-full','cutout-layer','virtual-studio-3d'];
+const SCENE_TYPES = ['codigo','hook','statement','list','flow','swap','paths','cta','stat','chart','tree','media','person-kinetic','broll-full','pip-demo','floating-overlay','stage-3d','stage-3d-full','cutout-layer','virtual-studio-3d','live-cursor','clone-row','orbit-ring','code-body'];
 const SCENE_LABELS = {
   hook:'Hook', statement:'Frase', list:'Lista', flow:'Fluxo', swap:'Troca', paths:'Caminhos',
   cta:'CTA', stat:'Número', chart:'Gráfico', tree:'Árvore', media:'Mídia',
   'person-kinetic':'Texto + Pessoa', 'broll-full':'B-Roll', 'pip-demo':'PiP Demo',
   'floating-overlay':'Cartão', 'stage-3d':'Palco 3D', 'stage-3d-full':'3D Cheio',
-  'cutout-layer':'Recorte + Fundo', 'virtual-studio-3d':'Estúdio 3D', codigo:'Sob medida (IA)'
+  'cutout-layer':'Recorte + Fundo', 'virtual-studio-3d':'Estúdio 3D', 'live-cursor':'Live cursor', 'clone-row':'Clone row', 'orbit-ring':'Orbit ring', 'code-body':'Code body', codigo:'Sob medida (IA)'
 };
-const CUTOUT_TYPES = new Set(['virtual-studio-3d', 'cutout-layer']);
+const CUTOUT_TYPES = new Set(['virtual-studio-3d', 'cutout-layer', 'live-cursor', 'clone-row', 'orbit-ring', 'code-body']);
 
 function getSceneScenario(type) {
   if (type === 'virtual-studio-3d') return 'vstudio';
-  if (type === 'cutout-layer') return 'cutout';
+  if (type === 'cutout-layer' || type === 'live-cursor' || type === 'clone-row' || type === 'orbit-ring' || type === 'code-body') return 'cutout';
   if (type === 'broll-full' || type === 'stage-3d-full') return 'broll';
   if (type === 'person-kinetic' || type === 'floating-overlay') return 'fullcam';
   return 'split';
@@ -4013,6 +4041,10 @@ function makeDefaultScene(type, start, end) {
   if (type === 'stage-3d' || type === 'stage-3d-full') return { type, start: s, end: e, eyebrow: '3D', title: 'Palco em perspectiva', cameraPath: 'showcase', cards: [{ src: '', label: 'Card 1' }] };
   if (type === 'cutout-layer') return { type, start: s, end: e, eyebrow: 'CAMADAS', src: '', alphaFormat: 'packed', backLines: [{ text: 'DESTAQUE', at: 0.2, accent: true }] };
   if (type === 'virtual-studio-3d') return { type, start: s, end: e, eyebrow: 'ESTÚDIO 3D', src: 'assets/cutout-packed.mp4', alphaFormat: 'packed', dissolveAt: 0.3, dissolveDuration: 1.4, illuminateAt: 1.2, backLines: [{ text: 'CONTEÚDO 2.0', at: 1.4, accent: true }] };
+  if (type === 'live-cursor') return { type, start: s, end: e, src: 'assets/cutout-packed.mp4', bgSrc: 'assets/clean-bg.png', alphaFormat: 'packed', cursorLabel: 'Dublo', dragX: 250, dragY: 0, dragScale: 1.03, returnToOrigin: true };
+  if (type === 'clone-row') return { type, start: s, end: e, src: 'assets/cutout-packed.mp4', bgSrc: 'assets/clean-bg.png', alphaFormat: 'packed', pairs: 3, spreadX: 230, stepScale: 0.78, stagger: 0.14, collapseAtEnd: true };
+  if (type === 'orbit-ring') return { type, start: s, end: e, src: 'assets/cutout-packed.mp4', bgSrc: 'assets/clean-bg.png', alphaFormat: 'packed', ringText: 'ORBIT RING • ORBIT RING • ', ringColor: '#f3e5ab', radiusX: 340, radiusY: 95, tiltDeg: -8, turns: 1.15 };
+  if (type === 'code-body') return { type, start: s, end: e, src: 'assets/cutout-packed.mp4', alphaFormat: 'packed', codeText: 'const tl = gsap.timeline({ paused: true }); import { buildScenes } from "./scenes.mjs"; export function renderFrame(t) { return composeLayers(personMask, cleanPlate, matrixGrid); } // HyperFrames deterministic render', bgTint: '#34d399', cols: 68, rows: 96 };
   return { type, start: s, end: e, eyebrow: 'IDEIA', text: 'Novo texto da cena.', at: Number((s + 0.2).toFixed(2)) };
 }
 function addScene() {
@@ -4267,6 +4299,33 @@ function renderSceneEditor() {
   } else if (s.type === 'cutout-layer') {
     specificHtml += `<div class="ed-grid"><div class="field"><label>Vídeo de recorte</label>${assetSelectHtml(s.src || '', "updateSceneField('src',this.value)")}</div>
       <div class="field"><label>Fundo (imagem ou vídeo)</label>${assetSelectHtml(s.bgSrc || '', "updateSceneField('bgSrc',this.value)")}</div></div>`;
+  } else if (s.type === 'live-cursor') {
+    specificHtml += `<div class="ed-grid"><div class="field"><label>Vídeo recortado</label>${assetSelectHtml(s.src || 'assets/cutout-packed.mp4', "updateSceneField('src',this.value)")}</div>
+      <div class="field"><label>Fundo limpo (clean plate)</label>${assetSelectHtml(s.bgSrc || 'assets/clean-bg.png', "updateSceneField('bgSrc',this.value)")}</div>
+      <div class="field"><label>Etiqueta do cursor</label><input type="text" value="${escHtml(s.cursorLabel ?? 'Dublo')}" oninput="updateSceneField('cursorLabel',this.value)"></div>
+      <div class="field"><label>Arraste X (px)</label><input type="number" step="10" value="${s.dragX ?? 250}" oninput="updateSceneField('dragX',this.value,true)"></div>
+      <div class="field"><label>Arraste Y (px)</label><input type="number" step="10" value="${s.dragY ?? 0}" oninput="updateSceneField('dragY',this.value,true)"></div>
+      <div class="field"><label>Escala no clique</label><input type="number" step="0.01" value="${s.dragScale ?? 1.03}" oninput="updateSceneField('dragScale',this.value,true)"></div></div>`;
+  } else if (s.type === 'clone-row') {
+    specificHtml += `<div class="ed-grid"><div class="field"><label>Vídeo recortado</label>${assetSelectHtml(s.src || 'assets/cutout-packed.mp4', "updateSceneField('src',this.value)")}</div>
+      <div class="field"><label>Fundo limpo (clean plate)</label>${assetSelectHtml(s.bgSrc || 'assets/clean-bg.png', "updateSceneField('bgSrc',this.value)")}</div>
+      <div class="field"><label>Pares de clones (1 a 4)</label><input type="number" min="1" max="4" step="1" value="${s.pairs ?? 3}" oninput="updateSceneField('pairs',this.value,true)"></div>
+      <div class="field"><label>Espaçamento X (px)</label><input type="number" step="10" value="${s.spreadX ?? 230}" oninput="updateSceneField('spreadX',this.value,true)"></div>
+      <div class="field"><label>Escala por nível</label><input type="number" min="0.5" max="0.92" step="0.02" value="${s.stepScale ?? 0.78}" oninput="updateSceneField('stepScale',this.value,true)"></div>
+      <div class="field"><label>Intervalo (s)</label><input type="number" min="0.05" step="0.02" value="${s.stagger ?? 0.14}" oninput="updateSceneField('stagger',this.value,true)"></div></div>`;
+  } else if (s.type === 'orbit-ring') {
+    specificHtml += `<div class="ed-grid"><div class="field"><label>Vídeo recortado</label>${assetSelectHtml(s.src || 'assets/cutout-packed.mp4', "updateSceneField('src',this.value)")}</div>
+      <div class="field"><label>Fundo limpo</label>${assetSelectHtml(s.bgSrc || 'assets/clean-bg.png', "updateSceneField('bgSrc',this.value)")}</div>
+      <div class="field"><label>Texto do anel</label><input type="text" value="${escHtml(s.ringText ?? 'ORBIT RING • ORBIT RING • ')}" oninput="updateSceneField('ringText',this.value)"></div>
+      <div class="field"><label>Cor do texto</label><input type="text" value="${escHtml(s.ringColor ?? '#f3e5ab')}" oninput="updateSceneField('ringColor',this.value)"></div>
+      <div class="field"><label>Raio X (px)</label><input type="number" step="10" value="${s.radiusX ?? 340}" oninput="updateSceneField('radiusX',this.value,true)"></div>
+      <div class="field"><label>Inclinação (°)</label><input type="number" step="1" value="${s.tiltDeg ?? -8}" oninput="updateSceneField('tiltDeg',this.value,true)"></div></div>`;
+  } else if (s.type === 'code-body') {
+    specificHtml += `<div class="ed-grid"><div class="field"><label>Vídeo recortado</label>${assetSelectHtml(s.src || 'assets/cutout-packed.mp4', "updateSceneField('src',this.value)")}</div>
+      <div class="field"><label>Cor do código de fundo</label><input type="text" value="${escHtml(s.bgTint ?? '#34d399')}" oninput="updateSceneField('bgTint',this.value)"></div>
+      <div class="field"><label>Colunas (densidade)</label><input type="number" min="36" max="96" step="2" value="${s.cols ?? 68}" oninput="updateSceneField('cols',this.value,true)"></div>
+      <div class="field"><label>Linhas</label><input type="number" min="48" max="130" step="2" value="${s.rows ?? 96}" oninput="updateSceneField('rows',this.value,true)"></div></div>
+      <div class="field"><label>Trecho de código exibido</label><textarea rows="2" oninput="updateSceneField('codeText',this.value)">${escHtml(s.codeText ?? '')}</textarea></div>`;
   } else if (s.type === 'virtual-studio-3d') {
     specificHtml += `<div class="ed-grid"><div class="field"><label>Vídeo recortado</label>${assetSelectHtml(s.src || '', "updateSceneField('src',this.value)")}</div>
       <div class="field"><label>Dissolver em (s)</label><input type="number" step="0.1" value="${s.dissolveAt ?? 0.3}" oninput="updateSceneField('dissolveAt',this.value,true)"></div>
