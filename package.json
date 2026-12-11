@@ -35,6 +35,8 @@
     "tts:gemini": "node scripts/gemini-tts.mjs",
     "tts:kokoro": "node scripts/kokoro-tts.mjs",
     "tts:kokoro:setup": "python3 -m venv \"$HOME/.local/share/videos-hyperframes/kokoro-venv\" && \"$HOME/.local/share/videos-hyperframes/kokoro-venv/bin/pip\" install kokoro-onnx soundfile && node scripts/kokoro-tts.mjs --doctor",
+    "video-use:setup-local": "python3 -m venv \"$HOME/.local/share/videos-hyperframes/asr-venv\" && \"$HOME/.local/share/videos-hyperframes/asr-venv/bin/pip\" install faster-whisper",
+    "video-use:transcribe": "\"$HOME/.local/share/videos-hyperframes/asr-venv/bin/python\" scripts/video-use-transcribe-local.py",
     "audio:mix": "python3 scripts/audio_pipeline.py",
     "broll:fetch": "python3 scripts/fetch_broll.py",
     "depth:safezone": "python3 scripts/segment_depth.py",
