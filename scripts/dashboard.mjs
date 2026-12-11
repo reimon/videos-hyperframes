@@ -809,7 +809,7 @@ export async function handleDashboardRequest(root, req, res) {
     }
     if (req.method === 'POST' && p === '/api/clone/start') {
       const body = await readBody(req);
-      const allowedModes = new Set(['avatar', 'voice-heygen', 'voice-convert', 'voice-gemini', 'voice-upload', 'storyboard']);
+      const allowedModes = new Set(['avatar', 'voice-heygen', 'voice-convert', 'voice-gemini', 'voice-kokoro', 'voice-upload', 'storyboard']);
       const mode = String(body.mode ?? 'storyboard');
       if (!allowedModes.has(mode)) {
         sendJson(res, 400, { ok: false, error: 'Modo de clonagem inválido.' });

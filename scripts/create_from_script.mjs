@@ -106,18 +106,21 @@ export function createProjectFromScript(root, { slug, scriptText, brand = 'kaike
     throw new Error(`O projeto "${cleanSlug}" já existe. Escolha outro nome.`);
   }
 
-  if (mode === 'tts') {
+  if (mode === 'tts' || mode === 'kokoro') {
+    const kokoro = mode === 'kokoro';
+    const isKokoroVoice = /^p[fm]_[a-z]+$/.test(String(voice));
+    const ttsVoice = kokoro ? (isKokoroVoice ? voice : 'pf_dora') : (isKokoroVoice ? 'Charon' : voice);
     fs.mkdirSync(dest, { recursive: true });
     const textPath = path.join(dest, 'roteiro-para-gravar.txt');
     fs.writeFileSync(textPath, cleanText + '\n');
     const ttsRes = spawnSync(
       process.execPath,
-      [path.join(root, 'scripts', 'gemini-tts.mjs'), '--project', cleanSlug, '--text', textPath, '--voice', voice, '--paragraphs', '20'],
-      { cwd: root, encoding: 'utf8', timeout: 120000 }
+      [path.join(root, 'scripts', kokoro ? 'kokoro-tts.mjs' : 'gemini-tts.mjs'), '--project', cleanSlug, '--text', textPath, '--voice', ttsVoice, '--paragraphs', '20'],
+      { cwd: root, encoding: 'utf8', timeout: kokoro ? 600000 : 120000 }
     );
     if (ttsRes.status !== 0) {
       fs.rmSync(dest, { recursive: true, force: true });
-      throw new Error(ttsRes.stderr?.trim() || ttsRes.stdout?.trim() || 'Falha no Gemini TTS. Configure com npm run tts:configure.');
+      throw new Error(ttsRes.stderr?.trim() || ttsRes.stdout?.trim() || (kokoro ? 'Falha no Kokoro. Rode npm run tts:kokoro:setup.' : 'Falha no Gemini TTS. Configure com npm run tts:configure.'));
     }
     const ttsOut = JSON.parse(ttsRes.stdout);
     const wavPath = ttsOut.voices[0].file;

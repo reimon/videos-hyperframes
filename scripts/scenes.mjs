@@ -267,6 +267,24 @@ export function buildScenes(project, c) {
       let cap = '';
       if (s.caption) { rise(`${id}-cap`, at + .3, .45, 16); cap = `<p id="${id}-cap" class="note rv">${E(s.caption)}</p>`; }
       assertions.push({kind:'appearsBy', selector:`#${id}-frame`, bySec:r2(Math.min(s.end, at + .6))});
+      // Prints de tela (opcional): altura do quadro, rolagem vertical e destaques em % da imagem.
+      if (s.height != null || s.scroll || s.highlights?.length) {
+        const fh = N(s.height ?? 500, 'media.height');
+        if (s.scroll) {
+          const sa = N(s.scroll.at, 'media.scroll.at');
+          to(`#${id}-img`, {y:-N(s.scroll.by, 'media.scroll.by'), duration:N(s.scroll.duration ?? 1.2, 'media.scroll.duration'), ease:'power2.inOut'}, sa);
+          ev(sa, 'media', 'rolagem');
+        }
+        const rings = (s.highlights ?? []).map((h, k) => {
+          const ha = N(h.at, 'media.highlight.at');
+          if (k > 0) to(`#${id}-h${k - 1}`, {opacity:0, duration:.25, ease:'power2.out'}, ha);
+          from(`#${id}-h${k}`, {opacity:0, scale:1.08}, {opacity:1, scale:1, duration:.4, ease}, ha);
+          ev(ha, 'highlight', h.label ?? 'destaque');
+          const [x, y, w, hh] = ['x', 'y', 'w', 'h'].map(f => N(h[f], `media.highlight.${f}`));
+          return `<span id="${id}-h${k}" class="media-ring rv" style="left:${x}%;top:${y}%;width:${w}%;height:${hh}%" data-layout-ignore></span>`;
+        }).join('');
+        return `<div class="col">${eyebrow(id + '-e', s.eyebrow, s.start + .05)}<div id="${id}-frame" class="media-frame rv" style="height:${fh}px"><div id="${id}-img" class="media-print" data-layout-allow-overflow><img src="${E(src)}" alt="${E(s.caption ?? '')}" data-layout-allow-overflow/>${rings}</div></div>${cap}</div>`;
+      }
       return `<div class="col">${eyebrow(id + '-e', s.eyebrow, s.start + .05)}<div id="${id}-frame" class="media-frame rv"><img id="${id}-img" src="${E(src)}" alt="${E(s.caption ?? '')}" data-layout-allow-overflow/></div>${cap}</div>`;
     },
   };
@@ -452,7 +470,7 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
 .tree-wrap{display:flex;flex-direction:column;align-items:center;width:100%}.tree-root{padding:20px 38px;border:2px solid ${A};border-radius:22px;background:${B};font-size:34px;font-weight:800;color:${F};text-align:center}.tree-svg{width:100%;height:110px;display:block}.tree-grid{width:100%;display:grid;gap:22px}.cols-2{grid-template-columns:repeat(2,1fr)}.cols-3{grid-template-columns:repeat(3,1fr)}.t-card{padding:24px 26px;border-radius:24px;border:2px solid rgba(165,195,179,.4);background:rgba(165,195,179,.07);display:flex;flex-direction:column;gap:10px}.t-card.is-hl{border-color:${A};background:rgba(238,198,109,.12)}.t-tag{font-size:18px;font-weight:800;letter-spacing:2px;color:${A}}.t-card h3{margin:0;font-size:32px;font-weight:800;line-height:1.15;color:${F}}.t-card p{margin:0;font-size:23px;line-height:1.35;color:${S}}
 .stat-hero{display:flex;align-items:baseline;gap:18px;font-size:172px;font-weight:800;line-height:1;letter-spacing:-.05em;color:${A}}.stat-suf{font-size:84px;letter-spacing:-.03em;color:${F}}
 .code-cv{position:absolute;inset:0;width:100%;height:100%;display:block}
-.media-frame{width:100%;height:500px;border-radius:28px;border:2px solid rgba(165,195,179,.35);overflow:hidden;background:#1f2623}.media-frame img{width:100%;height:100%;object-fit:cover;display:block}
+.media-frame{width:100%;height:500px;border-radius:28px;border:2px solid rgba(165,195,179,.35);overflow:hidden;background:#1f2623}.media-frame img{width:100%;height:100%;object-fit:cover;display:block}.media-print{position:relative;width:100%}.media-frame .media-print img{height:auto}.media-ring{position:absolute;border:6px solid ${A};border-radius:18px;box-shadow:0 0 0 3px ${B},0 14px 34px rgba(0,0,0,.28)}
 .rail{position:absolute;left:64px;right:64px;bottom:44px;height:60px;z-index:2}.rail-labels{display:flex;justify-content:space-between;font-size:22px;letter-spacing:1.5px;font-weight:700;color:${S}}.rail-line{height:3px;background:rgba(165,195,179,.22);margin-top:18px}.rail-progress{height:100%;width:100%;background:${A};transform-origin:left center}`;
   const upperBody = `<div id="glow" data-layout-ignore></div><div class="masthead"><span>${E(c.series ?? '')}</span><span class="brand-name">${E(c.badge ?? '')}</span></div>${html}${rail}`;
   const sub = (id, css, body, script, height, dur) => `<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body><template><style>${css}</style><div id="root" data-composition-id="${id}" data-width="1080" data-height="${height}" data-duration="${r2(dur)}">${body}</div><script>const tl=gsap.timeline({paused:true});\n${script}\nwindow.__timelines=window.__timelines||{};window.__timelines[${J(id)}]=tl;</script></template></body></html>`;

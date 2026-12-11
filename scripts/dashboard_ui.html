@@ -149,16 +149,24 @@
           <select id="newScriptMode">
             <option value="storyboard">Storyboard instantâneo (sem câmera)</option>
             <option value="tts">Narração Gemini TTS</option>
+            <option value="kokoro">Narração local Kokoro (grátis)</option>
             <option value="avatar">Avatar HeyGen</option>
           </select>
         </div>
         <div class="field">
-          <label for="newVoice">Voz (para Gemini TTS)</label>
+          <label for="newVoice">Voz (Gemini ou Kokoro)</label>
           <select id="newVoice">
-            <option value="Charon">Charon (masculina natural)</option>
-            <option value="Aoede">Aoede (feminina natural)</option>
-            <option value="Fenrir">Fenrir (firme)</option>
-            <option value="Kore">Kore (clara)</option>
+            <optgroup label="Gemini TTS">
+              <option value="Charon">Charon (masculina natural)</option>
+              <option value="Aoede">Aoede (feminina natural)</option>
+              <option value="Fenrir">Fenrir (firme)</option>
+              <option value="Kore">Kore (clara)</option>
+            </optgroup>
+            <optgroup label="Kokoro local">
+              <option value="pf_dora">Dora (feminina)</option>
+              <option value="pm_alex">Alex (masculina)</option>
+              <option value="pm_santa">Santa (masculina grave)</option>
+            </optgroup>
           </select>
         </div>
       </div>

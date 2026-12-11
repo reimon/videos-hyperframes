@@ -16,7 +16,7 @@ inventory = json.loads(inventory_path.read_text()) if inventory_path.is_file() e
 report = {
     'studio_root': str(root), 'studio_exists': root.is_dir(),
     'executables': {x: shutil.which(x) for x in ['node', 'npm', 'ffmpeg', 'ffprobe', 'whisper', 'yt-dlp', 'auto-editor', 'hypit', 'remotion']},
-    'skills': {x: (home / '.agents/skills' / x / 'SKILL.md').is_file() for x in ['hyperframes', 'hyperframes-cli', 'hyperframes-core', 'hyperframes-animation', 'hyperframes-keyframes', 'hypit', 'remotion-best-practices', 'remotion-to-hyperframes']},
+    'skills': {x: (home / '.agents/skills' / x / 'SKILL.md').is_file() for x in ['hyperframes', 'hyperframes-cli', 'hyperframes-registry', 'media-use', 'hypit', 'remotion-best-practices', 'remotion-to-hyperframes']},
     'approved_references': {x: (root / x).exists() for x in ['template/style.json', 'scripts/studio.mjs', 'scripts/gemini-tts.mjs', 'videos/rea-instagram-03/vertical-layout.mjs', 'videos/rea-engenharia-reversa-02/generate-narration.mjs']},
     'gemini_credential_file_present': credential.is_file(),
     'gemini_credential_permissions_private': (credential.stat().st_mode & 0o077) == 0 if credential.is_file() else None,

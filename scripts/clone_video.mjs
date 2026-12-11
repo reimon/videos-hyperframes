@@ -13,6 +13,7 @@ import { draftScenesForProject } from './draft_scenes.mjs';
 import { build, groupWords } from './layout.mjs';
 import { recordBuildState } from './sync_studio.mjs';
 import { estimateCaptionsFromScript } from './create_from_script.mjs';
+import { kokoroAvailable } from './kokoro-tts.mjs';
 import {
   buildRefFolderRelDir,
   computeBufferHash,
@@ -93,6 +94,7 @@ export function getStudioCapabilities() {
     heygenAvatarId: heygenAvatarId || null,
     heygenVoiceId: heygenVoiceId || null,
     geminiTtsConfigured: Boolean(geminiKey),
+    kokoroConfigured: kokoroAvailable(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')),
     brollApiConfigured: Boolean(brollKey),
     whisperAvailable: cmdExists('whisper', ['--help']),
     ytDlpAvailable: cmdExists('yt-dlp', ['--version']),
@@ -602,7 +604,7 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
     slug: rawSlug,
     refId = '',
     scriptText: rawScript = '',
-    mode = 'storyboard', // 'avatar' | 'voice-heygen' | 'voice-convert' | 'voice-gemini' | 'voice-upload' | 'storyboard'
+    mode = 'storyboard', // 'avatar' | 'voice-heygen' | 'voice-convert' | 'voice-gemini' | 'voice-kokoro' | 'voice-upload' | 'storyboard'
     brand = 'kaiketsu',
     visualStyle = 'split', // 'split' | 'studio3d' | 'full' | 'faceless'
     voice = 'Charon',
@@ -784,6 +786,30 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
       const wavFile = ttsJson?.voices?.[0]?.file;
       if (!wavFile || !fs.existsSync(wavFile)) {
         throw new Error('Gemini TTS não retornou arquivo de áudio válido.');
+      }
+      const res = buildFacelessProjectFromAudio(root, { slug, audioPath: wavFile, scriptText, brand, refMeta, visualStyle: 'faceless', log });
+      markRefUsed();
+      return res;
+    }
+
+    if (mode === 'voice-kokoro') {
+      const kVoice = /^p[fm]_[a-z]+$/.test(voice) ? voice : 'pf_dora';
+      log(`Gerando narração em português com voz ${kVoice} (Kokoro local) (20%)...`);
+      const textFile = path.join(workTmp, 'script.txt');
+      fs.writeFileSync(textFile, scriptText + '\n');
+      const tts = spawnSync(process.execPath, [
+        path.join(root, 'scripts', 'kokoro-tts.mjs'),
+        '--text', textFile,
+        '--voice', kVoice,
+        '--speed', String(Number(speed) || 1),
+        '--out', path.join(workTmp, 'kokoro-out'),
+      ], { cwd: root, encoding: 'utf8', timeout: 600000 });
+      if (tts.status !== 0) {
+        throw new Error(tts.stderr?.trim() || tts.stdout?.trim() || 'Falha no Kokoro. Rode npm run tts:kokoro:setup.');
+      }
+      const wavFile = JSON.parse(tts.stdout)?.voices?.[0]?.file;
+      if (!wavFile || !fs.existsSync(wavFile)) {
+        throw new Error('Kokoro não retornou arquivo de áudio válido.');
       }
       const res = buildFacelessProjectFromAudio(root, { slug, audioPath: wavFile, scriptText, brand, refMeta, visualStyle: 'faceless', log });
       markRefUsed();

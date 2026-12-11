@@ -16,7 +16,7 @@ Apresente o plano e o enquadramento antes de implementar o vídeo real, conforme
 
 - Cada vídeo: `videos/<slug>`; nunca sobrescrever outro trabalho.
 - Composição gerada: `index.html`; fonte editável: `video.json` e `legendas.json`.
-- Ler as skills oficiais instaladas: `~/.agents/skills/hyperframes`, `hyperframes-core`, `hyperframes-animation`, `hyperframes-keyframes`, `hyperframes-cli`.
+- Ler as skills oficiais instaladas (`npx hyperframes skills`): `~/.agents/skills/hyperframes` (contrato de render, movimento, legendas e revisão em `references/`), `hyperframes-cli`, `hyperframes-registry` e `media-use` (voz, trilha e efeitos sonoros).
 - GSAP e fonte locais, timeline pausada, duração explícita, mídia controlada pelo HyperFrames.
 - Antes de reconstruir, preservar ou transferir edições feitas no Studio para a fonte do template.
 - Rodar `npm run check -- <slug>` e inspecionar quadros no primeiro, meio e último trecho.
@@ -41,3 +41,11 @@ Apresente o plano e o enquadramento antes de implementar o vídeo real, conforme
 - O OpenMontage (`openmontage/`) é o framework oficial de orquestração de produção de vídeo, coordenação de pipelines declarativos (`openmontage/pipeline_defs/`) e controle de qualidade (QA com 164 ferramentas em `openmontage/tools/`). Ambiente Python dedicado: `openmontage/.venv/bin/python` com `PYTHONPATH=openmontage`.
 - Ao analisar ou processar referências em vídeo (Reels, Shorts, TikTok), usar as diretrizes conjuntas de Hypit e `openmontage/skills/meta/video-reference-analyst.md`.
 - O render path de saída permanece sendo HyperFrames + GSAP (`openmontage/tools/video/hyperframes_compose.py` e `openmontage/skills/core/hyperframes.md`), respeitando o preset editorial e timelines determinísticas.
+
+## Pré-edição de gravações brutas com video-use (opcional)
+- A skill `video-use` (`~/Developer/video-use`, ligada em `~/.claude/skills` e `~/.agents/skills`) serve para cortar gravações brutas antes da importação: escolher a melhor tomada, remover repetições, vícios de fala e silêncios longos, sempre cortando entre palavras. Usar só quando o usuário pedir ou quando houver várias tomadas a escolher; para silêncio simples, `npm run trim:silence` continua sendo o padrão.
+- Rodar os scripts dela com `~/Developer/video-use/.venv/bin/python helpers/<script>.py`.
+- Transcrição padrão: local e sem chave, com `npm run video-use:transcribe -- <vídeo ou pasta> [--edit-dir DIR]` (faster-whisper; instalar uma vez com `npm run video-use:setup-local`). Ele grava em `<edit>/transcripts/<nome>.json` no formato do Scribe, então os helpers da skill usam a transcrição sem chamar a ElevenLabs. Rodar sempre antes do `transcribe.py` da skill. Limites: não separa falantes nem marca risos e ruídos, e vícios de fala podem sair limpos; conferir no áudio antes de cortar.
+- ElevenLabs Scribe (`helpers/transcribe.py`) é opcional: só com chave em `~/Developer/video-use/.env` e confirmação do usuário, porque é pago. Sem chave, o fluxo segue normalmente pela transcrição local. Não retranscrever um arquivo que já tem transcrição.
+- Trabalhar sobre uma cópia em `videos/<slug>/work/bruto/`, com saídas em `videos/<slug>/work/bruto/edit/`; nunca alterar a gravação original. Apresentar o plano de cortes e esperar confirmação, como a própria skill exige.
+- O resultado entra no fluxo normal como gravação do usuário (`npm run new` ou substituição da gravação do projeto, seguida de `npm run transcribe`). Não usar o render, as legendas, a correção de cor nem as animações do video-use no vídeo final: o render de saída continua sendo HyperFrames + GSAP com o preset editorial.
