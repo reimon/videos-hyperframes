@@ -61,8 +61,9 @@ let cloneState = {
   aiProviderId: '',
   mode: 'avatar', // 'avatar' | 'voice' | 'storyboard'
   visualStyle: 'split', // 'split' | 'full' | 'studio3d'
-  voiceEngine: 'voice-heygen', // 'voice-heygen' | 'voice-convert' | 'voice-gemini' | 'voice-upload'
+  voiceEngine: 'voice-heygen', // 'voice-heygen' | 'voice-convert' | 'voice-gemini' | 'voice-kokoro' | 'voice-upload'
   geminiVoice: 'Charon',
+  kokoroVoice: 'pf_dora',
   avatarId: '',
   speed: 1.0,
   brand: 'kaiketsu',
@@ -689,6 +690,10 @@ async function createLoadCost(slug) {
   createState.custo = d?.custo || null;
   if (appView === 'home') renderHomeView();
 }
+const KOKORO_VOICES = [['pf_dora', 'Dora (feminina)'], ['pm_alex', 'Alex (masculina)'], ['pm_santa', 'Santa (masculina grave)']];
+function kokoroVoiceSelect(id) {
+  return `<select id="${id}" aria-label="Voz Kokoro" onchange="cloneState.kokoroVoice=this.value">${KOKORO_VOICES.map(([v, n]) => `<option value="${v}" ${cloneState.kokoroVoice === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+}
 function createVoiceOptions() {
   const caps = capabilities || {};
   return [
@@ -696,6 +701,7 @@ function createVoiceOptions() {
     { id: 'gravo', nome: 'Eu gravo', desc: 'Tela dividida com você embaixo. O roteiro sai pronto para gravar e o estilo é aplicado quando a gravação chegar.', ok: true },
     { id: 'minha-voz', nome: 'Minha voz, sem aparecer', desc: 'Grave pelo microfone ou envie um áudio na próxima tela.', ok: true },
     { id: 'voice-gemini', nome: 'Voz IA (Gemini)', desc: caps.geminiTtsConfigured ? 'Narração natural gerada a partir do roteiro.' : 'Configure com npm run tts:configure.', ok: Boolean(caps.geminiTtsConfigured) },
+    { id: 'voice-kokoro', nome: 'Voz IA local (Kokoro)', desc: caps.kokoroConfigured ? 'Narração gerada no computador, grátis e sem chave.' : 'Instale com npm run tts:kokoro:setup.', ok: Boolean(caps.kokoroConfigured) },
     { id: 'avatar', nome: 'Meu avatar (HeyGen)', desc: caps.heygenConfigured ? 'Seu avatar fala o roteiro.' : 'Precisa da chave do HeyGen.', ok: Boolean(caps.heygenConfigured) },
   ];
 }
@@ -716,7 +722,7 @@ function createConfirm() {
   cloneState.aiProviderId = selectedAiProvider;
   if (createState.voz === 'storyboard') cloneState.mode = 'storyboard';
   else if (createState.voz === 'avatar') { cloneState.mode = 'avatar'; cloneState.visualStyle = 'split'; }
-  else { cloneState.mode = 'voice'; cloneState.voiceEngine = createState.voz === 'voice-gemini' ? 'voice-gemini' : 'voice-upload'; }
+  else { cloneState.mode = 'voice'; cloneState.voiceEngine = ['voice-gemini', 'voice-kokoro'].includes(createState.voz) ? createState.voz : 'voice-upload'; }
   if (createState.voz === 'minha-voz') {
     showToast('Grave ou envie sua voz e clique em gerar. O estilo escolhido vai junto.');
     createState.levarEstilo = true;
@@ -820,6 +826,7 @@ function crAssistantHtml() {
     </div>
     <fieldset class="cr-voices"><legend class="cs-label">Como vai ter voz?</legend>
       ${createVoiceOptions().map((v) => `<label class="cr-voice ${createState.voz === v.id ? 'active' : ''} ${v.ok ? '' : 'off'}"><input type="radio" name="crVoz" value="${v.id}" ${createState.voz === v.id ? 'checked' : ''} ${v.ok ? '' : 'disabled'} onchange="createSet('voz','${v.id}',true)"><span><b>${escHtml(v.nome)}</b><small>${escHtml(v.desc)}</small></span></label>`).join('')}
+      ${createState.voz === 'voice-kokoro' ? `<div class="cr-row"><span class="cs-label">Voz Kokoro</span>${kokoroVoiceSelect('crKokoroVoice')}</div>` : ''}
     </fieldset>
     <div class="cr-row"><span class="cs-label">Layout</span>
       ${[['tela-cheia', 'Tela cheia', 'Cenas no centro, sem faixa da pessoa'], ['dividida', 'Tela dividida', 'Cenas em cima, sua gravação embaixo']].map(([id, nome, desc]) => `<button type="button" class="cmd-chip ${createLayout() === id ? 'active' : ''}" title="${desc}" onclick="createSet('layout','${id}',true)">${nome}</button>`).join('')}
@@ -1151,7 +1158,9 @@ function getClonePipelineStagesBase(mode) {
       ? 'Voice Convert'
       : mode === 'voice-gemini'
         ? 'Gemini TTS'
-        : 'Áudio Local';
+        : mode === 'voice-kokoro'
+          ? 'Kokoro local'
+          : 'Áudio Local';
   return [
     { id: 'init', name: 'Preparo', engine: 'Estúdio', minPct: 0, maxPct: 19, desc: 'Inicializando pipeline e parâmetros do vídeo.', activities: ['Preparando pasta e configuração do projeto...', 'Carregando roteiro e identidade da marca...'] },
     { id: 'voice', name: 'Voz IA', engine: voiceEngineName, minPct: 20, maxPct: 44, desc: 'Gerando e processando a faixa de narração principal.', activities: ['Sintetizando narração com entonação natural...', 'Processando cadência e respiração da voz...', 'Salvando áudio de alta qualidade no projeto...'] },
@@ -1671,7 +1680,7 @@ async function submitCloneVideo() {
         mode: resolvedMode,
         brand: cloneState.brand || 'kaiketsu',
         visualStyle: cloneState.visualStyle,
-        voice: cloneState.geminiVoice,
+        voice: resolvedMode === 'voice-kokoro' ? cloneState.kokoroVoice : cloneState.geminiVoice,
         avatarId: cloneState.avatarId || '',
         speed: cloneState.speed,
         uploadedAudioPath: cloneState.uploadedAudioPath || '',
@@ -1724,6 +1733,7 @@ function renderCloneView() {
           'voice-heygen': 'Só sua voz clonada (HeyGen), sem aparecer',
           'voice-convert': 'Áudio original convertido para sua voz, sem aparecer',
           'voice-gemini': 'Narração natural Gemini (' + cloneState.geminiVoice + '), sem aparecer',
+          'voice-kokoro': 'Narração local Kokoro (' + cloneState.kokoroVoice + '), sem aparecer',
           'voice-upload': 'Seu áudio gravado, sem aparecer'
         }[cloneState.voiceEngine] || 'Só voz, sem aparecer')
       : 'Roteiro e cenas editáveis (Storyboard instantâneo)';
@@ -1931,6 +1941,14 @@ function renderCloneView() {
             <div class="voice-opt-desc">Gera narração em português natural escolhendo o timbre (Charon, Aoede, Fenrir ou Kore).</div>
           </button>
 
+          <button type="button" class="voice-opt ${cloneState.voiceEngine==='voice-kokoro'?'selected':''}" onclick="setCloneVoiceEngine('voice-kokoro')">
+            <div class="voice-opt-title">
+              <span>Voz IA local (Kokoro)</span>
+              <span class="micro-tag ${caps.kokoroConfigured ? 'mp4' : ''}">${caps.kokoroConfigured ? 'Grátis e local' : 'Instalar'}</span>
+            </div>
+            <div class="voice-opt-desc">${caps.kokoroConfigured ? 'Gera a narração no próprio computador, sem chave de API (Dora, Alex ou Santa).' : 'Rode npm run tts:kokoro:setup para instalar a voz local.'}</div>
+          </button>
+
           <button type="button" class="voice-opt ${cloneState.voiceEngine==='voice-upload'?'selected':''}" onclick="setCloneVoiceEngine('voice-upload')">
             <div class="voice-opt-title">
               <span>Gravar agora ou enviar meu áudio</span>
@@ -1949,6 +1967,12 @@ function renderCloneView() {
             <option value="Fenrir" ${cloneState.geminiVoice==='Fenrir'?'selected':''}>Fenrir (firme)</option>
             <option value="Kore" ${cloneState.geminiVoice==='Kore'?'selected':''}>Kore (clara)</option>
           </select>
+        </div>` : ''}
+
+        ${cloneState.voiceEngine === 'voice-kokoro' ? `
+        <div class="field" style="max-width:300px">
+          <label for="cloneKokoroVoiceSel">Voz Kokoro</label>
+          ${kokoroVoiceSelect('cloneKokoroVoiceSel')}
         </div>` : ''}
 
         ${cloneState.voiceEngine === 'voice-upload' ? `
