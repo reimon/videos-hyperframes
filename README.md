@@ -141,6 +141,42 @@ A tela inicial do dashboard (`npm run dashboard`) é o **Criar vídeo**, uma con
 - **Custo**: cada chamada de IA (roteiro, cenas sob medida, Editor) fica em `videos/<slug>/custo.json` com tokens e o custo que a própria CLI informa (preço de tabela da API). Com login de assinatura na CLI, esse valor não é cobrado à parte; só é cobrado o que roda com chave de API e as APIs pagas do `npm run custo`. O resumo aparece ao fim do Criar vídeo e no Editor.
 - **Trocar tipo ou layout**: no Editor, a barra acima do painel abre os tipos e layouts e gera `<slug>-v2`, `-v3`... com a mesma fala, legendas e roteiro, redesenhando as cenas no novo tipo. A versão anterior não é alterada.
 
+## Estúdio de VSL (aba VSL)
+
+Área para criar vídeos de vendas, do briefing ao vídeo:
+
+1. **Briefing:** produto, público, dor nas palavras do público, desejo, objeções, mecanismo, provas reais, história, oferta, preço, garantia, bônus, nível de consciência, duração (3 a 20 min) e formato (com rosto, narrada ou texto na tela).
+2. **Gerar VSL com IA:** primeiro o plano (big idea, crença central, nome do mecanismo, 5 headlines para o player e 3 leads para teste). Depois o roteiro em 10 seções, de microlead a pós-pitch, com o pitch perto de 2/3 do vídeo. A geração roda em segundo plano e você pode sair da tela.
+3. **Plano e Roteiro:** troque a microlead por uma das leads, edite fala e tela bloco a bloco e reescreva uma seção com um ajuste. O medidor mostra palavras, duração e posição do pitch.
+4. **Gravar e montar:** teleprompter com rolagem e espelho, envio da gravação (o projeto recebe `roteiro-para-gravar.txt` e `vsl.md`), narração própria, Kokoro, Gemini ou rascunho sem voz, pelo motor do Clonar Vídeo. Também exporta o roteiro em `.md`.
+5. **Réguas:** você digita play rate, retenção e conversão e vê a faixa, além do diagnóstico por sintoma, tudo lido da skill vturb.
+
+A IA não inventa provas, números nem histórias. O que faltar vira marcador `[PROVA: ...]` e entra em "Confira antes". Os dados ficam em `library/vsl/<id>/`, fora do Git, com o uso de IA em `custo.json`.
+
+**Exemplos de VSL** (aba VSL > Exemplos): vídeos de vendas de terceiros para estudar a estrutura, guardados na Biblioteca de referências com a tag `vsl`.
+- Para adicionar, cole links do YouTube ou do Instagram (um por linha) e as tags (ex.: `carreira`). O estúdio baixa em 480p com o `yt-dlp` e transcreve no computador com o faster-whisper (`npm run video-use:setup-local`). Instagram fechado usa a sessão do Chrome.
+- Cada exemplo tem vídeo, transcrição e busca no texto. **Usar em "<VSL aberta>"** liga até 2 exemplos ao briefing. A IA segue a estrutura e o ritmo do exemplo, nunca as frases.
+- Pelo terminal: `node scripts/vsl_examples.mjs import --tag carreira <url>...`, `--arquivo lista.txt` (uma URL por linha, com as tags depois) e `node scripts/vsl_examples.mjs transcrever`.
+- Os vídeos são de terceiros: só servem para estudo. Não republique nem copie as falas.
+- **Mapear estrutura com IA** (no detalhe do exemplo) marca em que minuto começa cada bloco, em que % entra o pitch, o tipo de lead e a ordem da oferta (`library/vsl/mapas/<refId>.json`). O esqueleto mapeado entra no plano das VSLs que usam o exemplo, e o medidor do Roteiro compara o seu pitch com o dele.
+
+**Ferramentas da VSL** (abas depois do roteiro):
+- **Ordem de escrita**: a IA escreve mecanismo, prova e oferta primeiro e a abertura por último, já sabendo o que vai prometer.
+- **Pesquisa**: lê comentários de vídeos do YouTube sobre o nicho (busca, links e exemplos ligados; sem baixar vídeo) e separa as frases literais de dor, desejo, objeção e crença. **Aplicar ao briefing** junta isso ao briefing. Comentários do Instagram não são lidos. CLI: `node scripts/vsl_research.mjs run <vslId> <config.json>`.
+- **Revisão**: triagem do roteiro contra as políticas de anúncios (Meta, Google, YouTube), com trecho, risco, gravidade e reescrita segura. Não substitui a leitura das regras atuais.
+- **Leads e formatos** (`scripts/vsl_production.mjs`): prints de prova por marcador `[PROVA: ...]` viram cena `media` no momento da fala; o mesmo roteiro sai como narrada com cenas ou "texto na tela"; para testar leads, o corpo é montado uma vez e cada lead vira uma abertura, e com render cada par vira um MP4 completo em `library/vsl/<id>/variantes/`. A voz nunca lê os marcadores.
+- **Anúncios**: 20 a 35 s nascidos das leads, com ganchos alternativos; **Abrir no Criar vídeo** leva o roteiro para lá.
+- **Player**: headline, textos de miniatura (antes do play, pausa antes e depois do pitch), botão e o segundo em que o botão aparece; gera as miniaturas PNG e o `kit.json`.
+- **Retenção**: cole o CSV do player (tempo e %); o estúdio marca as maiores quedas, mostra o trecho do roteiro e reescreve aquele bloco. Os tempos vêm das legendas do projeto ligado à VSL ou de uma estimativa a 145 palavras/min.
+
+## Skills em qualquer IA
+
+As skills de marketing e VSL valem para qualquer IA conectada, seja Claude, Codex, Gemini CLI ou Gemini API. São elas: `vturb`, `direct-response-copy`, os plugins `marketing-skills` e `marketing`.
+
+- **No estúdio** (`scripts/skills_kb.mjs`): o conteúdo das skills é lido do disco a cada chamada e colocado no prompt. Por isso não depende da IA escolhida. O Estúdio de VSL usa trechos diferentes em cada etapa (`SKILLS_POR_ETAPA` em `scripts/vsl.mjs`). O Criar vídeo usa gatilhos mentais e o checklist de marcas de IA. Para desligar no Criar vídeo, use `STUDIO_SKILLS=0`. Para incluir pastas extras de skills, use `STUDIO_SKILLS_DIRS=/pasta1:/pasta2`.
+- **Nos CLIs:** `npm run skills:sync` cria links dessas skills em `~/.agents/skills`, que é lido pelo Codex, e em `~/.gemini/skills` quando essa pasta existe. Rode de novo depois de atualizar um plugin. `-- --list` mostra o que seria feito e `-- --all` inclui todas as skills e plugins.
+- O conteúdo da vturb é só para consulta interna: ele nunca é copiado para o repositório nem para os projetos, só entra no prompt.
+
 ## Cena sob medida (`codigo`) e grade de batidas
 
 Além dos tipos fixos, uma cena pode ser **desenhada sob medida** pela IA conectada (Claude Code, Codex ou Gemini CLI), sem custo de API. No Editor, selecione a cena e escolha **Tipo de cena → Sob medida (IA)**:

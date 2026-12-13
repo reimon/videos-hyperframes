@@ -140,7 +140,7 @@ function updateNavActive() {
   document.getElementById('sbBtnClone')?.classList.toggle('active', appView === 'clone');
   document.getElementById('sbBtnLibrary')?.classList.toggle('active', appView === 'library');
   document.getElementById('sbBtnVoiceBrand')?.classList.toggle('active', appView === 'voicebrand');
-  for (const [id, v] of [['navCanais', 'canais'], ['sbBtnCanais', 'canais'], ['navRoteiros', 'roteiros'], ['sbBtnRoteiros', 'roteiros']]) document.getElementById(id)?.classList.toggle('active', appView === v);
+  for (const [id, v] of [['navCanais', 'canais'], ['sbBtnCanais', 'canais'], ['navRoteiros', 'roteiros'], ['sbBtnRoteiros', 'roteiros'], ['navVsl', 'vsl'], ['sbBtnVsl', 'vsl']]) document.getElementById(id)?.classList.toggle('active', appView === v);
 }
 
 async function setAppView(view) {
@@ -163,6 +163,7 @@ async function setAppView(view) {
   }
   if (view === 'canais') { renderActiveView(); await loadChannels(); return; }
   if (view === 'roteiros') { renderActiveView(); await loadScripts(); return; }
+  if (view === 'vsl') { renderActiveView(); await loadVsls(); return; }
   if (view === 'clone' && !libraryState.loaded) {
     loadReferenceLibrary({ silent: true });
   }
@@ -177,6 +178,7 @@ function renderActiveView() {
   else if (appView === 'voicebrand') renderVoiceBrandView();
   else if (appView === 'canais') renderChannelsView();
   else if (appView === 'roteiros') renderScriptsView();
+  else if (appView === 'vsl') renderVslView();
   else renderDetail();
 }
 

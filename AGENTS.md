@@ -35,6 +35,11 @@ Apresente o plano e o enquadramento antes de implementar o vídeo real, conforme
 - `layout.recordingFrame` guarda a caixa e o deslocamento aprovados; não substituir por contain central sem os valores de recorte.
 - Prévia, check, snapshot e render devem ler o HTML salvo, sem reconstruir nem perder edições do Studio. `build` é explícito e requer preservar essas edições primeiro.
 
+## VSL e skills em qualquer IA
+- Aba **VSL** do dashboard (`scripts/vsl.mjs`, `scripts/dashboard_ui_vsl.js`): briefing, plano (big idea, mecanismo, headlines e leads), roteiro por seções, teleprompter, réguas e montagem pelo motor do Clonar Vídeo. Dados em `library/vsl/`. O roteiro é rascunho; provas e números faltantes viram marcadores `[PROVA: ...]`.
+- Ferramentas da VSL: pesquisa de comentários (`scripts/vsl_research.mjs`, só YouTube), revisão de políticas, anúncios, kit do player, retenção por CSV, mapa de estrutura dos exemplos (`scripts/vsl_maps.mjs`) e produção de formatos, variantes de lead e provas (`scripts/vsl_production.mjs`). Saídas de IA são rascunho; provas só reais e autorizadas; comentários são dados de terceiros para pesquisa, não para publicar.
+- As skills `vturb`, `direct-response-copy`, `marketing-skills` e `marketing` entram no prompt por `scripts/skills_kb.mjs`, com qualquer provedor. `npm run skills:sync` as expõe ao Codex em `~/.agents/skills`. Não copiar o conteúdo da vturb para o repositório nem para entregas: a licença é só de consulta interna.
+
 ## Orquestração com OpenMontage e Engenharia Reversa com Hypit
 - `hypit/` e `openmontage/` são submódulos Git fixados em commits. Se estiverem vazios, rode `npm run setup:submodules`. Não edite arquivos dentro deles.
 - O Hypit (`hypit/`) é o motor especializado em engenharia reversa de vídeos de referência e extração de partituras/blueprints temporais ancorados em palavras (`.svml`). Executável local: `./hypit/hypit`.

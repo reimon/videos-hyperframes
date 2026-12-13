@@ -6,14 +6,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-def download_reference(url: str, output_dir: Path, slug: str = None) -> Path:
+def download_reference(url: str, output_dir: Path, slug: str = None, max_height: int = 0) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     slug = slug or "ref-%(id)s"
     out_template = str(output_dir / f"{slug}.%(ext)s")
     
+    # max_height limita a resolução (ex.: 480 para VSLs longas, só para estudo).
+    h = f"[height<={max_height}]" if max_height else ""
+    fmt = f"bestvideo{h}[ext=mp4]+bestaudio[ext=m4a]/best{h}[ext=mp4]/best{h}/best"
     cmd = [
         "yt-dlp",
-        "--format", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+        "--format", fmt,
         "--merge-output-format", "mp4",
         "--no-playlist",
         "--output", out_template,
@@ -43,6 +46,7 @@ if __name__ == "__main__":
     parser.add_argument("url", help="URL do vídeo (Instagram, TikTok, YouTube Shorts, etc.)")
     parser.add_argument("--dir", default="editorial/radars/references", help="Diretório de destino")
     parser.add_argument("--slug", help="Nome base para o arquivo")
+    parser.add_argument("--max-height", type=int, default=0, help="Altura máxima do vídeo (ex.: 480)")
     args = parser.parse_args()
     
-    download_reference(args.url, Path(args.dir), args.slug)
+    download_reference(args.url, Path(args.dir), args.slug, args.max_height)
