@@ -658,7 +658,11 @@ export async function createClonedProject(root, opts = {}, log = console.log) {
         '--no-segment',
       ];
       if (resolvedAvatarId) pyArgs.push('--avatar-id', resolvedAvatarId);
-      const av = spawnSync('python3', pyArgs, { cwd: root, encoding: 'utf8', timeout: 600000 });
+      if (resolvedVoiceId) pyArgs.push('--voice-id', resolvedVoiceId);
+      // O HeyGen leva vários minutos por minuto de fala: a espera cresce com o roteiro.
+      const waitSeconds = Math.max(1800, Math.ceil(scriptText.length / 15) * 4);
+      pyArgs.push('--max-wait', String(waitSeconds));
+      const av = spawnSync('python3', pyArgs, { cwd: root, encoding: 'utf8', timeout: (waitSeconds + 300) * 1000 });
       if (av.status !== 0 || !fs.existsSync(outMp4)) {
         throw new Error(av.stderr?.trim() || av.stdout?.trim() || 'Falha ao gerar vídeo do avatar no HeyGen.');
       }

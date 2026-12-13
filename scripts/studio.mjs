@@ -15,6 +15,7 @@ import {listBrands,applyBrandToProject} from './brands.mjs';
 import {draftScenesForProject} from './draft_scenes.mjs';
 import {cutoutProjectRecording} from './person_cutout.mjs';
 import {estimateProjectCost,formatCostReport} from './cost_estimate.mjs';
+import {parseVslAvatarArgs,runVslAvatar,writeScriptCaptions,whisperWords,runQaPremium} from './vsl_avatar.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const args=process.argv.slice(2),command=args.shift() ?? 'help';
@@ -136,7 +137,9 @@ try {
  } else if(command==='transcribe') {
    const dir=project(args[0]);const c=read(path.join(dir,'video.json'));
    if(!c.recording)throw new Error('Este projeto não tem uma gravação real.');
-   const model=args[1] ?? 'small';
+   // Projeto de roteiro (vsl-avatar): a legenda vem do texto exato; o Whisper só refina tempos.
+   if(fs.existsSync(path.join(dir,'vsl-blocos.json')) && !args.includes('--forcar'))throw new Error(`Este projeto veio de um roteiro e as legendas usam o texto exato dele. Para refinar os tempos com o Whisper sem trocar o texto: npm run captions:script -- ${args[0]} --whisper. Para transcrever mesmo assim: acrescente --forcar.`);
+   const model=args.slice(1).find(a=>a!=='--forcar') ?? 'small';
    if(!['tiny','base','small','medium','large-v3','turbo'].includes(model))throw new Error('Modelo de Whisper desconhecido.');
    fs.mkdirSync(path.join(dir,'work'),{recursive:true});
    const wav=path.join(dir,'work','audio.wav');
@@ -262,7 +265,8 @@ try {
          else for(let k=0;k<9;k++) pts.push(sc[Math.round(k*(sc.length-1)/8)]);
        }
        if(!pts.length) for(let k=0;k<9;k++) pts.push(Number((1.2+k*(dur-2.4)/8).toFixed(2)));
-       checkArgs.push('--range',`0,${dur}`,'--at',pts.join(','));
+       // A composição guarda a duração com 3 casas; um intervalo além dela derruba o check.
+       checkArgs.push('--range',`0,${Math.floor(dur*1000)/1000}`,'--at',pts.join(','));
      }
      run(hf,checkArgs,dir);
      const r=analyzeRhythm(dir);
@@ -364,5 +368,20 @@ try {
  } else if(command==='doctor') {
    const rep=runDoctor(root,{json:args.includes('--json')});
    if(!rep.ok) process.exitCode=1;
- } else console.log('Comandos: new <nome> <gravação> | frame-auto <nome> [--dry-run] | media-prep <nome> <video> [--name n] | sync <nome> [--dry-run] | trim-silence <nome> | transcribe <nome> [modelo] | direction <nome> | build [nome] [--no-sync] [--safe-zones] | audio-master <nome> [trilha] | preview [nome] [--safe-zones] | check [nome] | qa-rhythm [nome] | render [nome] | export-zip [nome] | custo [nome] [--json] | inspiracoes | apply-style <nome> | stop [nome] | doctor. Sem nome, usa template.');
+ } else if(command==='vsl-avatar') {
+   const res=runVslAvatar(root,parseVslAvatarArgs(args));
+   res.report.forEach(r=>console.log(`  ${r.id} ${r.bloco||''}: ${r.palavras} palavras (${r.fonte})`));
+   if(res.alertas.length){console.warn('Confira estes blocos antes de seguir:');res.alertas.forEach(a=>console.warn(`  ${a}`));}
+   console.log(`Projeto: ${res.dest}\nPróximos passos: revisar legendas.json -> npm run draft:scenes -- ${path.basename(res.dest)} -> npm run build -- ${path.basename(res.dest)} -> npm run audio:master -- ${path.basename(res.dest)} -> npm run render -- ${path.basename(res.dest)} -> npm run qa:premium -- ${path.basename(res.dest)}`);
+ } else if(command==='captions-script') {
+   const dir=project(args[0]);
+   const heard=args.includes('--whisper')?whisperWords(dir,args.find(a=>/^(tiny|base|small|medium|large-v3|turbo)$/.test(a))||'small'):null;
+   writeScriptCaptions(dir,{heard}).forEach(r=>console.log(`  ${r.id} ${r.bloco||''}: ${r.palavras} palavras (${r.fonte})`));
+   console.log('Legendas refeitas com o texto do roteiro. Revise legendas.json.');
+ } else if(command==='qa-premium') {
+   const dir=project(args[0]);
+   const res=runQaPremium(root,dir,args[1]);
+   console.log(res.md);
+   if(!res.aprovado) process.exitCode=1;
+ } else console.log('Comandos: vsl-avatar <nome> <roteiro.md> [opções] | captions-script <nome> [--whisper] | qa-premium <nome> [video.mp4] | new <nome> <gravação> | frame-auto <nome> [--dry-run] | media-prep <nome> <video> [--name n] | sync <nome> [--dry-run] | trim-silence <nome> | transcribe <nome> [modelo] | direction <nome> | build [nome] [--no-sync] [--safe-zones] | audio-master <nome> [trilha] | preview [nome] [--safe-zones] | check [nome] | qa-rhythm [nome] | render [nome] | export-zip [nome] | custo [nome] [--json] | inspiracoes | apply-style <nome> | stop [nome] | doctor. Sem nome, usa template.');
 } catch(e) { console.error(`Não foi possível concluir: ${e.message}`);process.exitCode=1; }
