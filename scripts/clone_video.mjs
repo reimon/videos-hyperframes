@@ -212,7 +212,7 @@ function formatLibraryAnalysisResponse(root, item, { fromLibrary = false, thumbn
   };
 }
 
-export function analyzeReferenceVideo(root, { url = '', filePath = '', fileBuffer = null, fileName = 'referencia.mp4', language = 'auto', skipTranscribe = false, forceRefresh = false, infoJsonFile = '' }) {
+export function analyzeReferenceVideo(root, { url = '', filePath = '', fileBuffer = null, fileName = 'referencia.mp4', language = 'auto', skipTranscribe = false, forceRefresh = false, infoJsonFile = '', maxHeight = 0, downloadTimeoutMs = 180000 }) {
   const trimmedUrl = String(url || '').trim();
 
   // 1. Deduplicação rápida ANTES de baixar ou copiar
@@ -277,10 +277,13 @@ export function analyzeReferenceVideo(root, { url = '', filePath = '', fileBuffe
     } else if (trimmedUrl && /^https?:\/\//i.test(trimmedUrl)) {
       sourceKind = 'url';
       const dlScript = path.join(root, 'scripts', 'download_reference.py');
-      const dl = spawnSync('python3', [dlScript, trimmedUrl, '--dir', stageDir, '--slug', 'source'], {
+      const dlArgs = [dlScript, trimmedUrl, '--dir', stageDir, '--slug', 'source'];
+      if (Number(maxHeight) > 0) dlArgs.push('--max-height', String(Math.round(Number(maxHeight))));
+      const dl = spawnSync('python3', dlArgs, {
         cwd: root,
         encoding: 'utf8',
-        timeout: 180000,
+        timeout: Number(downloadTimeoutMs) > 0 ? Number(downloadTimeoutMs) : 180000,
+        maxBuffer: 16 * 1024 * 1024,
       });
       if (dl.status !== 0) {
         throw new Error(dl.stderr?.trim() || dl.stdout?.trim() || 'Não foi possível baixar o vídeo deste link. Tente baixar o arquivo e enviar diretamente.');

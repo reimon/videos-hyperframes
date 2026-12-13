@@ -3053,3 +3053,119 @@ button.danger { color: var(--danger, #e5484d); }
 .rt-sec p, .rt-sec ul { margin: 0; font-size: 13px; color: var(--fg-2); }
 .rt-sec textarea, .rt-sec input { width: 100%; margin-top: 4px; }
 @media (max-width: 900px) { .ch-view { grid-template-columns: 1fr; } .ch-post { grid-template-columns: 1fr; } }
+
+/* ---------- Estúdio de VSL ---------- */
+.vsl-detail { max-width: 920px; }
+.vsl-form { display: flex; flex-direction: column; gap: 10px; }
+.vsl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.vsl-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+.vsl-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.vsl-field textarea, .vsl-field input { width: 100%; }
+.vsl-field small { color: var(--muted); font-size: 11px; }
+.vsl-status { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--accent); background: var(--surface); font-size: 13px; }
+.vsl-plano { display: flex; flex-direction: column; gap: 10px; }
+.vsl-list { margin: 0; padding-left: 18px; font-size: 13.5px; display: flex; flex-direction: column; gap: 4px; }
+.vsl-lead { padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); margin-top: 6px; }
+.vsl-lead p { margin: 6px 0; font-size: 13.5px; line-height: 1.45; }
+.vsl-roteiro { display: flex; flex-direction: column; gap: 12px; }
+.vsl-meter { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 13px; }
+.vsl-bar { flex-basis: 100%; display: flex; gap: 2px; height: 8px; border-radius: 4px; overflow: hidden; }
+.vsl-bar i { background: var(--accent); opacity: .55; }
+.vsl-bar i.pitch { background: #d9480f; opacity: .75; }
+.vsl-sec { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-deep); }
+.vsl-sec-head { display: flex; gap: 10px; align-items: baseline; }
+.vsl-sec-head h4 { margin: 0; font-size: 14px; flex: 1; }
+.vsl-sec .insp-bar input { flex: 1; }
+.vsl-savebar { position: sticky; bottom: 8px; display: none; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: var(--surface); border: 1px solid var(--accent); }
+.vsl-savebar.show { display: flex; }
+.vsl-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.vsl-card { display: flex; flex-direction: column; gap: 6px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.vsl-card p { margin: 0; font-size: 12.5px; color: var(--fg-2); flex: 1; }
+.vsl-card.off { opacity: .6; }
+.vsl-gravar { display: flex; flex-direction: column; gap: 12px; }
+.vsl-skills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; font-size: 11px; }
+.vsl-skills b { flex-basis: 100%; color: var(--muted); font-weight: 600; }
+.vsl-skills .off { opacity: .45; text-decoration: line-through; }
+.vsl-rulers { display: flex; flex-direction: column; gap: 10px; }
+.vsl-rulers h4 { margin: 6px 0 0; font-size: 13px; }
+.vsl-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.vsl-table th, .vsl-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.vsl-table th { color: var(--muted); font-weight: 600; }
+.vsl-table input { width: 70px; }
+.vsl-nivel[data-nivel="1"] { color: var(--danger, #e5484d); }
+.vsl-nivel[data-nivel="2"] { color: #d9a400; }
+.vsl-nivel[data-nivel="3"], .vsl-nivel[data-nivel="4"] { color: #1f8a4c; }
+.vsl-ol { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+.vsl-prompter { position: fixed; inset: 0; z-index: 9999; background: #000; color: #fff; display: flex; flex-direction: column; }
+.vsl-prompter-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 16px; background: #111; font-size: 13px; }
+.vsl-prompter-text { flex: 1; overflow-y: auto; padding: 30vh 12vw 0; font-size: 44px; line-height: 1.4; }
+.vsl-prompter-text h3 { font-size: .45em; color: #7dd3fc; text-transform: uppercase; letter-spacing: .08em; margin: 1.2em 0 .3em; }
+.vsl-prompter-text p { margin: 0 0 .6em; }
+.vsl-prompter-text.mirror { transform: scaleX(-1); }
+@media (max-width: 900px) { .vsl-grid, .vsl-grid.three { grid-template-columns: 1fr; } }
+.vsl-ex-add { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); }
+.vsl-ex-add textarea, .vsl-ex-add input { width: 100%; }
+.vsl-job { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); font-size: 12px; }
+.vsl-job.running { border-color: var(--accent); }
+.vsl-job small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vsl-ex-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.vsl-ex-bar input[type=search] { flex: 1; min-width: 200px; }
+.vsl-ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.vsl-ex { display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; gap: 4px; padding: 0 0 8px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); text-align: left; cursor: pointer; overflow: hidden; font-size: 12.5px; }
+.vsl-ex.active { border-color: var(--accent); }
+.vsl-ex b, .vsl-ex small, .vsl-ex-tags { padding: 0 8px; }
+.vsl-ex small { color: var(--muted); font-size: 11px; }
+.vsl-ex-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; overflow: hidden; flex: none; }
+.vsl-ex-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.vsl-ex-thumb span { position: absolute; right: 6px; bottom: 6px; font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: rgba(0,0,0,.7); color: #fff; }
+.vsl-ex-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.vsl-ex-tags i { font-style: normal; font-size: 10.5px; padding: 1px 6px; border-radius: 999px; background: var(--bg-deep); border: 1px solid var(--line); }
+.vsl-ex-det { display: flex; flex-direction: column; gap: 8px; padding: 12px; margin-bottom: 12px; border-radius: 14px; border: 1px solid var(--accent); background: var(--surface); }
+.vsl-ex-det h4 { margin: 4px 0 0; font-size: 13px; }
+.vsl-ex-video { width: 100%; max-height: 420px; border-radius: 10px; background: #000; }
+.vsl-ex-text { max-height: 280px; overflow: auto; white-space: pre-wrap; font-size: 13px; line-height: 1.5; color: var(--fg-2); }
+
+/* VSL: pesquisa, revisão, produção, anúncios, player e retenção */
+.vsl-tool { display: flex; flex-direction: column; gap: 12px; }
+.vsl-tool h4 { margin: 10px 0 0; }
+.vsl-form { display: flex; flex-direction: column; gap: 8px; }
+.vsl-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--fg-2); }
+.vsl-form label.vsl-chk, .vsl-chk { flex-direction: row; align-items: center; gap: 6px; font-size: 12.5px; }
+.vsl-pq-res { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.vsl-pq-res > p, .vsl-pq-res > .btn-row { grid-column: 1 / -1; margin: 0; }
+.vsl-pq { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.vsl-pq h4 { margin: 0 0 6px; }
+.vsl-pq-item { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.vsl-pq-item:first-of-type { border-top: 0; }
+.vsl-pq-item small { color: var(--muted); }
+.vsl-pq-item q, .vsl-pol q { display: block; margin-top: 3px; color: var(--fg-2); font-size: 12px; font-style: italic; }
+.vsl-pol { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-left: 3px solid var(--line-hi); border-radius: 10px; background: var(--surface); font-size: 13px; }
+.vsl-pol.warn { border-left-color: var(--warn); }
+.vsl-pol.danger { border-left-color: var(--err); }
+.vsl-pol p { margin: 0; }
+.vsl-pol-head { display: flex; gap: 8px; align-items: baseline; }
+.vsl-provas { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+.vsl-prova { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; }
+.vsl-prova img, .vsl-prova-vazia { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: var(--line); display: grid; place-items: center; color: var(--muted); }
+.vsl-prova small { color: var(--muted); }
+.vsl-var { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.vsl-ads { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.vsl-ad { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 13px; }
+.vsl-ad p, .vsl-ad ul { margin: 0; }
+.vsl-ad small { color: var(--muted); }
+.vsl-kit { display: flex; flex-direction: column; gap: 6px; }
+.vsl-kv { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.vsl-kv > span { min-width: 220px; color: var(--muted); }
+.vsl-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.vsl-thumbs figure { margin: 0; }
+.vsl-thumbs img { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+.vsl-thumbs figcaption { font-size: 12px; color: var(--muted); }
+.vsl-ret { width: 100%; height: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.vsl-ret path { fill: none; stroke: var(--accent); stroke-width: 2; }
+.vsl-ret line.sec { stroke: var(--line-hi); stroke-dasharray: 3 3; }
+.vsl-ret text { fill: var(--muted); font-size: 9px; }
+.vsl-ret rect.drop { fill: var(--warn-soft); }
+.vsl-mapa { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.vsl-mapa p { margin: 0; }
+.vsl-mapa-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; color: var(--fg-2); }
+.vsl-detail .cs-tabs { flex-wrap: wrap; }

@@ -7,6 +7,18 @@ import { inspirationPromptBlock, getInspiration } from './inspirations.mjs';
 import { loadBrand } from './brands.mjs';
 import { generateCodeScene, loadRecipes, checkCodeScene, writeCodeSceneFile, sceneWords } from './code_scene.mjs';
 import { recordUsage } from './ai_usage.mjs';
+import { skillContext } from './skills_kb.mjs';
+
+// Skills de copy que entram no prompt do roteiro, valendo para qualquer IA (Claude, Codex ou Gemini).
+// STUDIO_SKILLS=0 desliga.
+export const SCRIPT_SKILLS = [
+  { skill: 'direct-response-copy', file: 'references/gatilhos-mentais.md', maxChars: 3000 },
+  { skill: 'copywriting', file: 'references/ai-tells.md', maxChars: 3000 },
+];
+export function scriptSkillsBlock() {
+  if (process.env.STUDIO_SKILLS === '0') return '';
+  try { return skillContext(SCRIPT_SKILLS, { maxChars: 6500, titulo: 'REFERÊNCIA DE COPY DAS SKILLS' }).texto; } catch { return ''; }
+}
 
 export const WORDS_PER_MINUTE = 145;
 export const PLAN_FILE = 'plano-estilo.json';
@@ -53,7 +65,7 @@ export function checkScript(r, duracao) {
   return { ok: erros.length === 0, erros, palavras: n, alvo, segundos: Math.round(n * 60 / WORDS_PER_MINUTE) };
 }
 
-export function buildScriptPrompt({ tipo, tema, referencia, estruturaBase, duracao, voz, ajuste, roteiroAtual, erros, inspiracao, receitas }) {
+export function buildScriptPrompt({ tipo, tema, referencia, estruturaBase, duracao, voz, ajuste, roteiroAtual, erros, inspiracao, receitas, skills = '' }) {
   const system = [
     'Você é roteirista de vídeos curtos verticais em português brasileiro, falados por uma pessoa ou por uma voz.',
     'Regras fixas:',
@@ -77,6 +89,7 @@ export function buildScriptPrompt({ tipo, tema, referencia, estruturaBase, durac
     roteiroAtual ? `Roteiro atual (mantenha o que não foi pedido para mudar):\n${JSON.stringify(roteiroAtual)}` : '',
     ajuste ? `Ajuste pedido: ${ajuste}` : '',
     erros?.length ? `Corrija estes problemas da versão anterior:\n- ${erros.join('\n- ')}` : '',
+    skills,
   ].filter(Boolean).join('\n\n');
   return { system, user };
 }
@@ -89,11 +102,12 @@ export async function writeScript({ root, tipo, tema = '', referencia = '', estr
   const allRecipes = loadRecipes(root);
   const receitas = allRecipes.filter((r) => tipo.receitas.includes(r.id));
   const voz = marca ? brandVoice(root, marca) : '';
+  const skills = scriptSkillsBlock();
   let erros = [];
   let last = null;
   const uso = [];
   for (let tentativa = 1; tentativa <= 2; tentativa++) {
-    const { system, user } = buildScriptPrompt({ tipo, tema: String(tema).slice(0, 1500), referencia, estruturaBase, duracao: dur, voz, ajuste: String(ajuste).slice(0, 800), roteiroAtual, erros, inspiracao, receitas: receitas.length ? receitas : allRecipes.slice(0, 3) });
+    const { system, user } = buildScriptPrompt({ tipo, tema: String(tema).slice(0, 1500), referencia, estruturaBase, duracao: dur, voz, ajuste: String(ajuste).slice(0, 800), roteiroAtual, erros, inspiracao, receitas: receitas.length ? receitas : allRecipes.slice(0, 3), skills });
     const res = await runAiJsonPrompt({ cwd: root, systemInstruction: system, userPrompt: user, providerId, generateFn, providerOverride, timeoutMs: 180000, ...(execFn ? { execFn } : {}) });
     if (res.usage) uso.push(res.usage);
     if (!res.ok) return { ok: false, error: 'Nenhuma IA conectada. Entre num CLI (Claude Code, Codex ou Gemini) para escrever o roteiro.' };

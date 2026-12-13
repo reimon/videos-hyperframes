@@ -1728,3 +1728,280 @@ test('canais do Instagram e biblioteca de roteiros', async () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('estúdio de VSL: skills no prompt de qualquer IA, geração por seções, réguas e rotas', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-vsl-'));
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-vsl-home-'));
+  const oldHome = process.env.HOME;
+  try {
+    // Skills falsas: o teste não depende do conteúdo licenciado instalado na máquina.
+    const vt = path.join(fakeHome, '.claude', 'skills', 'vturb');
+    fs.mkdirSync(path.join(vt, 'referencias', '03-estrutura-vsl'), { recursive: true });
+    fs.writeFileSync(path.join(vt, 'SKILL.md'), '---\nname: vturb\ndescription: teste\n---\n# VT\n');
+    fs.writeFileSync(path.join(vt, 'cheatsheet.md'), '# C\n\n## 1. A VSL abriu bem? (validar)\n\n| Sinal | Morre | Otimizável | Escala | Topo |\n|---|---|---|---|---|\n| Conversão | <0,5% | 0,5–1% | 1,5–2% | >3% |\n\n## 8. Diagnóstico por sintoma\n\n| Sintoma | Onde |\n|---|---|\n| Play baixo | headline |\n\n## 9. Ordem de alavancagem\n\n1. **Formato** muda tudo\n2. Lead\n');
+    fs.writeFileSync(path.join(vt, 'referencias', '03-estrutura-vsl', 'padroes-1.md'), '# P\n\n### Padrão 1 — Macro\nLEAD HISTORIA MECANISMO OFERTA marcador-skill\n\n### Padrão 10 — Outro\nnao deve entrar no padrao 1\n');
+    process.env.HOME = fakeHome;
+
+    const kb = await import('./skills_kb.mjs');
+    assert.ok(kb.listSkills().has('vturb'));
+    const sec = kb.skillContext([{ skill: 'vturb', file: 'referencias/03-estrutura-vsl/padroes-1.md', section: 'Padrão 1 —' }, { skill: 'inexistente' }]);
+    assert.ok(sec.texto.includes('marcador-skill') && !sec.texto.includes('nao deve entrar'));
+    assert.deepEqual(sec.faltando, ['inexistente']);
+    assert.equal(kb.readSkillPart({ skill: 'vturb', file: '../../../etc/passwd' }), null);
+
+    const vsl = await import('./vsl.mjs');
+    assert.equal(vsl.duracaoValida(7), 8);
+    assert.ok(Math.abs(vsl.SECOES.reduce((a, s) => a + s.peso, 0) - 1) < 1e-9);
+    const b = vsl.normalizeBriefing({ produto: 'Curso X — avançado', duracaoMin: 3, formato: 'xx' });
+    assert.ok(!b.produto.includes('—') && b.formato === 'rosto' && b.consciencia === 'frio');
+
+    const r = vsl.vslRulers();
+    assert.equal(r.ok, true);
+    const linha = r.metricas.linhas[0];
+    assert.equal(vsl.classify(linha, 1.7, r.metricas.cabecalho), 'Escala');
+    assert.equal(vsl.classify(linha, 0.2, r.metricas.cabecalho), 'Morre');
+    assert.equal(vsl.classify(linha, 4, r.metricas.cabecalho), 'Topo');
+    assert.equal(r.alavancas.length, 2);
+
+    // Geração com IA simulada: plano + 3 grupos de seções; o conhecimento da skill vai no prompt.
+    const prompts = [];
+    const fala = (n) => Array.from({ length: n }, (_, i) => 'palavra' + i).join(' ');
+    const generateFn = async ({ systemInstruction, userPrompt }) => {
+      prompts.push(userPrompt);
+      if (systemInstruction.includes('planejar a VSL')) return { bigIdea: 'Ideia — central', oneBelief: 'crença', nomeMecanismo: 'Método M', headlines: ['h1', 'h2'], leads: [{ angulo: 'curiosidade', texto: 'lead um' }, { angulo: 'prova', texto: 'lead dois' }], esboco: { lead: ['p'] }, revisar: ['conferir preço'] };
+      const ids = vsl.SECOES.map((s) => s.id).filter((id) => systemInstruction.includes(`"${id}" (`));
+      return { secoes: ids.map((id) => ({ id, blocos: [{ fala: fala(vsl.alvoSecao(3, id)) + ' [PROVA: print]', visual: 'tela' }] })).concat([{ id: 'invalida', blocos: [{ fala: 'x' }] }]), revisar: ['r1'] };
+    };
+    const opts = { generateFn, providerOverride: { id: 'fake', label: 'IA falsa' } };
+    const criado = vsl.createVsl(root, { briefing: { duracaoMin: 3 } });
+    assert.throws(() => vsl.startGeneration(root, criado.id, opts), /Preencha/);
+    vsl.updateVsl(root, criado.id, { briefing: { produto: 'Curso X', dor: 'falta de tempo', preco: 'R$ 97' } });
+    const out = vsl.startGeneration(root, criado.id, opts);
+    await out.promise;
+    const v = vsl.getVsl(root, criado.id);
+    assert.equal(v.status, 'pronto', v.erro);
+    assert.equal(v.secoes.length, vsl.SECOES.length);
+    assert.equal(v.plano.bigIdea.includes('—'), false);
+    assert.ok(prompts.length >= 4 && prompts.some((p) => p.includes('marcador-skill')));
+    assert.ok(prompts.every((p) => p.includes('Curso X')));
+    assert.ok(v.check.marcadores >= 10);
+    assert.ok(v.check.posicaoPitch > 55 && v.check.posicaoPitch < 75);
+    assert.ok(vsl.vslToMarkdown(v).includes('## Leads para testar'));
+
+    const v2 = await vsl.rewriteSection(root, criado.id, 'lead', { ajuste: 'mais curto', ...opts });
+    assert.ok(prompts.at(-1).includes('AJUSTE PEDIDO PELO USUÁRIO: mais curto'));
+    assert.equal(v2.secoes.length, vsl.SECOES.length);
+    await assert.rejects(() => vsl.rewriteSection(root, criado.id, 'nada', opts), /desconhecida/);
+
+    // Rotas
+    const invoke = async (method, url, jsonBody = null) => {
+      let status = 0, body = '';
+      const listeners = {};
+      const req = { method, url, headers: {}, on(ev, fn) { listeners[ev] = fn; if (ev === 'end') { if (jsonBody && listeners.data) listeners.data(JSON.stringify(jsonBody)); fn(); } } };
+      await handleDashboardRequest(root, req, { writeHead(s) { status = s; }, setHeader() {}, end(chunk) { body = String(chunk ?? ''); } });
+      return { status, json: (() => { try { return JSON.parse(body); } catch { return body; } })() };
+    };
+    assert.equal((await invoke('GET', '/api/vsl')).json.itens.length, 1);
+    assert.equal((await invoke('GET', '/api/vsl/' + criado.id)).json.vsl.status, 'pronto');
+    assert.equal((await invoke('GET', '/api/vsl/..%2F..%2Fetc')).status, 404);
+    assert.ok(String((await invoke('GET', '/api/vsl/' + criado.id + '/md')).json).includes('# '));
+    assert.equal((await invoke('GET', '/api/vsl/reguas')).json.ok, true);
+    assert.equal((await invoke('GET', '/api/skills')).json.vsl.find((s) => s.nome === 'vturb').instalada, true);
+    const novo = await invoke('POST', '/api/vsl', { briefing: { produto: 'Y' } });
+    assert.equal(novo.json.ok, true);
+    assert.equal((await invoke('PATCH', '/api/vsl/' + novo.json.vsl.id, { titulo: 'Outro' })).json.vsl.titulo, 'Outro');
+    assert.equal((await invoke('DELETE', '/api/vsl/' + novo.json.vsl.id)).json.ok, true);
+    assert.equal((await invoke('POST', '/api/vsl/' + criado.id + '/anexar', { slug: '../x' })).status, 400);
+  } finally {
+    process.env.HOME = oldHome;
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(fakeHome, { recursive: true, force: true });
+  }
+});
+
+test('exemplos de VSL: links aceitos, tags, lista pela tag vsl e estrutura no prompt do plano', async () => {
+  const ex = await import('./vsl_examples.mjs');
+  const vsl = await import('./vsl.mjs');
+  assert.equal(ex.checkVslUrl('https://www.youtube.com/watch?v=E9rz84NRdoc').ok, true);
+  assert.equal(ex.checkVslUrl('https://youtu.be/E9rz84NRdoc').ok, true);
+  assert.equal(ex.checkVslUrl('https://www.youtube.com/shorts/abc123').ok, true);
+  assert.equal(ex.checkVslUrl('https://www.instagram.com/reel/ABC123/').plataforma, 'instagram');
+  assert.equal(ex.checkVslUrl('https://www.youtube.com/@canal').ok, false);
+  assert.equal(ex.checkVslUrl('https://www.instagram.com/perfil/').ok, false);
+  assert.equal(ex.checkVslUrl('https://tiktok.com/@x/video/1').ok, false);
+  assert.equal(ex.checkVslUrl('file:///etc/passwd').ok, false);
+  assert.deepEqual(ex.cleanTags('Carreira, Renda Extra, ../x, ação'), ['carreira', 'renda-extra', 'acao']);
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-vslex-'));
+  try {
+    const libDir = path.join(root, 'library', 'references', 'yt-a');
+    fs.mkdirSync(libDir, { recursive: true });
+    fs.writeFileSync(path.join(libDir, 'source.mp4'), 'x');
+    const item = (refId, tags, transcript) => ({ refId, relDir: 'yt-a', videoFile: 'source.mp4', title: 'VSL ' + refId, tags, transcript, wordCount: transcript.split(/\s+/).filter(Boolean).length, duration: 600, savedAt: new Date().toISOString() });
+    fs.writeFileSync(path.join(root, 'library', 'references', 'index.json'), JSON.stringify({ version: 1, items: [item('ref-1', ['vsl', 'carreira'], 'frase do exemplo um'), item('ref-2', ['reels'], 'nao e vsl')] }));
+    const l = ex.listVslExamples(root);
+    assert.equal(l.itens.length, 1);
+    assert.deepEqual(l.tags, ['carreira']);
+    assert.equal(ex.listVslExamples(root, { tag: 'emagrecimento' }).itens.length, 0);
+    assert.equal(ex.vslExampleTranscript(root, 'ref-2'), null);
+    const bloco = vsl.examplesBlock(root, ['ref-1', 'ref-2']);
+    assert.ok(bloco.includes('frase do exemplo um') && bloco.includes('Nunca copie frases') && !bloco.includes('nao e vsl'));
+    const b = vsl.normalizeBriefing({ produto: 'x', exemplos: ['ref-1', '../etc', 'ref-2', 'ref-3'] });
+    assert.deepEqual(b.exemplos, ['ref-1', 'ref-2']);
+    assert.ok(vsl.buildPlanPrompt(b, { exemplos: bloco }).user.includes('VSLs DE EXEMPLO'));
+
+    const invoke = async (method, url, jsonBody = null) => {
+      let status = 0, body = '';
+      const listeners = {};
+      const req = { method, url, headers: {}, on(ev, fn) { listeners[ev] = fn; if (ev === 'end') { if (jsonBody && listeners.data) listeners.data(JSON.stringify(jsonBody)); fn(); } } };
+      await handleDashboardRequest(root, req, { writeHead(s) { status = s; }, setHeader() {}, end(chunk) { body = String(chunk ?? ''); } });
+      return { status, json: (() => { try { return JSON.parse(body); } catch { return body; } })() };
+    };
+    assert.equal((await invoke('GET', '/api/vsl-exemplos')).json.itens.length, 1);
+    const ruim = await invoke('POST', '/api/vsl-exemplos', { links: 'https://evil.example/x ftp://y' });
+    assert.equal(ruim.status, 400);
+    assert.equal(ruim.json.invalidos.length, 2);
+    assert.equal((await invoke('GET', '/api/vsl-exemplos/ref-1')).json.transcricao, 'frase do exemplo um');
+    assert.equal((await invoke('GET', '/api/vsl-exemplos/ref-2')).status, 404);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('VSL: lead por último, fala sem marcadores, provas, anúncios, políticas, kit, retenção, mapas e pesquisa', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hf-vsl2-'));
+  const oldSk = process.env.STUDIO_SKILLS_DIRS;
+  try {
+    const vsl = await import('./vsl.mjs');
+    const prod = await import('./vsl_production.mjs');
+    const maps = await import('./vsl_maps.mjs');
+    const pesq = await import('./vsl_research.mjs');
+
+    // Abertura escrita por último, recebendo mecanismo e oferta já prontos.
+    const ordem = [];
+    const fala = (n) => Array.from({ length: n }, (_, i) => 'palavra' + i).join(' ');
+    const generateFn = async ({ systemInstruction, userPrompt }) => {
+      if (systemInstruction.includes('planejar a VSL')) return { bigIdea: 'B', oneBelief: 'c', nomeMecanismo: 'M', headlines: ['h1'], leads: [{ angulo: 'curiosidade', texto: 'lead alternativa um' }, { angulo: 'prova', texto: 'lead alternativa dois' }], esboco: {} };
+      if (systemInstruction.includes('anúncios curtos')) return { anuncios: [{ titulo: 'Ad — 1', lead: 1, ganchos: ['g1', 'g2'], blocos: [{ fala: 'fala do anúncio', visual: 'v' }], cta: 'Assista' }, { titulo: 'vazio', blocos: [] }] };
+      if (systemInstruction.includes('revisor de políticas')) return { resumo: 'ok', itens: [{ trecho: 'palavra1 palavra2', secao: 'lead', risco: 'promessa', gravidade: 'alta', sugestao: 'texto seguro' }, { trecho: '', risco: 'x' }] };
+      if (systemInstruction.includes('kit do player')) return { headline: 'H', thumbInicio: 'Antes do play', thumbPausa: 'Não saia agora', thumbPosPitch: 'Garantia de 7 dias', textoBotao: 'Quero' };
+      const ids = vsl.SECOES.map((s) => s.id).filter((id) => systemInstruction.includes(`"${id}" (`));
+      ordem.push({ ids, comContexto: userPrompt.includes('MECANISMO E OFERTA JÁ ESCRITOS') || systemInstruction.includes('MECANISMO E OFERTA JÁ ESCRITOS') });
+      return { secoes: ids.map((id) => ({ id, blocos: [{ fala: fala(vsl.alvoSecao(3, id)) + (id === 'prova' ? ' [PROVA: print do aluno] e segue.' : ''), visual: '' }] })) };
+    };
+    const opts = { generateFn, providerOverride: { id: 'fake', label: 'IA falsa' } };
+    process.env.STUDIO_SKILLS_DIRS = path.join(root, 'sem-skills');
+    const c = vsl.createVsl(root, { briefing: { produto: 'Curso X', dor: 'tempo', preco: 'R$ 97', duracaoMin: 3 } });
+    await vsl.startGeneration(root, c.id, opts).promise;
+    const abertura = ordem.find((o) => o.ids.includes('microlead'));
+    assert.ok(abertura && abertura.comContexto, 'a abertura recebe o corpo já escrito');
+    assert.equal(ordem.at(-1), abertura, 'a abertura é o último grupo escrito');
+    let v = vsl.getVsl(root, c.id);
+    assert.equal(v.status, 'pronto', v.erro);
+
+    // Texto para a voz sem marcadores; troca de lead só na abertura.
+    assert.equal(vsl.falaLimpa('Veja [PROVA: print] isto [DADO: x].'), 'Veja isto.');
+    assert.ok(!vsl.textoParaVoz(v).includes('['));
+    const ab = vsl.textoParaVoz(v, { parte: 'abertura', leadIdx: 1 });
+    assert.ok(ab.startsWith('lead alternativa dois') && !ab.includes('prova'.repeat(2)));
+    assert.equal(vsl.textoParaVoz(v, { parte: 'corpo' }).split(/\s+/).length + vsl.textoParaVoz(v, { parte: 'abertura' }).split(/\s+/).length, vsl.textoParaVoz(v).split(/\s+/).length);
+
+    // Provas: posição em palavras e envio seguro.
+    const provas = vsl.listarProvas(v);
+    assert.equal(provas.length, 1);
+    assert.equal(provas[0].palavra, vsl.textoParaVoz(v, { parte: 'abertura' }).split(/\s+/).length + ['historia', 'mecanismo-problema', 'mecanismo-solucao'].reduce((a, id) => a + vsl.alvoSecao(3, id), 0) + vsl.alvoSecao(3, 'prova'));
+    assert.throws(() => vsl.saveProva(root, c.id, 0, Buffer.from('x'), 'a.exe'), /PNG/);
+    assert.throws(() => vsl.saveProva(root, c.id, 5, Buffer.from('x'), 'a.png'), /inválido/);
+    vsl.saveProva(root, c.id, 0, Buffer.from('png'), 'print.PNG');
+    assert.equal(vsl.listarProvas(vsl.readVsl(root, c.id))[0].arquivo, 'prova-0.png');
+    assert.equal(vsl.provaPath(root, c.id, '../vsl.json'), '');
+
+    // Tarefas de IA de uma chamada.
+    v = await vsl.runVslTask(root, c.id, 'anuncios', opts);
+    assert.equal(v.anuncios.length, 1);
+    assert.ok(!v.anuncios[0].titulo.includes('—') && v.anuncios[0].lead === 1);
+    v = await vsl.runVslTask(root, c.id, 'politicas', opts);
+    assert.equal(v.politicas.itens.length, 1);
+    assert.equal(v.politicas.itens[0].gravidade, 'alta');
+    v = await vsl.runVslTask(root, c.id, 'kit', opts);
+    assert.equal(v.kit.textos.thumbPausa, 'Não saia agora');
+    await assert.rejects(() => vsl.runVslTask(root, c.id, 'outra', opts), /desconhecida/);
+
+    // Kit: miniaturas PNG e segundo do pitch (estimado, sem projeto ligado).
+    if (spawnSync('ffmpeg', ['-version']).status === 0) {
+      const kit = prod.buildPlayerKit(root, c.id);
+      assert.ok(fs.existsSync(prod.kitFile(root, c.id, 'thumbPausa.png')));
+      assert.ok(kit.pitchSeg > 0);
+    }
+    assert.equal(prod.kitFile(root, c.id, '../x.png'), '');
+
+    // Retenção: formatos de CSV e queda ligada à seção certa.
+    assert.equal(vsl.parseRetentionCsv('a').ok, false);
+    const p1 = vsl.parseRetentionCsv('tempo;retenção\n0:00;100\n0:30;80\n1:00;70');
+    assert.deepEqual(p1.pontos.map((p) => p.t), [0, 30, 60]);
+    const p2 = vsl.parseRetentionCsv('time,ret\n0,1\n10,0.9\n20,0.8');
+    assert.equal(p2.pontos[1].r, 90);
+    const mapa = vsl.mapaDeTempo(root, vsl.readVsl(root, c.id));
+    const sec = mapa.secoes.find((s) => s.id === 'mecanismo-solucao');
+    const pts = [];
+    for (let t = 0; t <= mapa.duracao; t += 5) pts.push({ t, r: t < sec.inicio ? 90 - t * 0.05 : 90 - sec.inicio * 0.05 - Math.min(15, t - sec.inicio) * 2 });
+    const an = vsl.analyzeRetention(mapa, pts, { janela: 10, top: 2 });
+    assert.equal(an.quedas[0].secaoId, 'mecanismo-solucao');
+    const csv = 'segundo;retencao\n' + pts.map((p) => `${p.t};${p.r}`).join('\n');
+    const rt = vsl.saveRetention(root, c.id, csv);
+    assert.ok(rt.analise.quedas.length >= 1);
+
+    // Formato texto na tela e provas como cena num projeto falso.
+    const caps = [{ words: [{ word: 'Olá', start: 0, end: 0.3 }, { word: 'mundo.', start: 0.3, end: 0.8 }, { word: 'Segunda', start: 1, end: 1.4 }, { word: 'frase', start: 1.4, end: 2 }] }];
+    const ts = prod.textScenesFromCaptions(caps);
+    assert.equal(ts.length, 2);
+    assert.equal(ts[0].text, 'Olá mundo.');
+    assert.equal(ts[0].end, ts[1].start);
+    const proj = path.join(root, 'videos', 'p');
+    fs.mkdirSync(proj, { recursive: true });
+    const palavras = vsl.textoParaVoz(vsl.readVsl(root, c.id)).split(/\s+/).length;
+    fs.writeFileSync(path.join(proj, 'video.json'), JSON.stringify({ duration: palavras * 0.4, captions: [{ words: Array.from({ length: palavras }, (_, i) => ({ word: 'w', start: i * 0.4, end: i * 0.4 + 0.3 })) }], scenes: [{ type: 'statement', start: 0, end: palavras * 0.4, text: 'x' }] }));
+    assert.equal(prod.insertProofs(root, vsl.readVsl(root, c.id), proj), 1);
+    const pj = JSON.parse(fs.readFileSync(path.join(proj, 'video.json'), 'utf8'));
+    assert.equal(pj.scenes[0].type, 'media');
+    assert.ok(fs.existsSync(path.join(proj, 'assets', 'provas', 'prova-0.png')));
+    assert.ok(prod.applyTextFormat(proj));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(proj, 'video.json'), 'utf8')).captions.length, 0);
+
+    // Mapa de estrutura de exemplo.
+    assert.deepEqual(maps.timedSegments([{ text: 'a', start: 0 }, { text: 'b', start: 10 }, { text: 'c', start: 30 }], 25), ['[0:00] a b', '[0:30] c']);
+    const nm = maps.normalizeMap({ blocos: [{ secao: 'oferta', inicio: '6:00' }, { secao: 'lead', inicio: '0:20', resumo: 'abre — forte' }, { secao: 'xx', inicio: 'abc' }], tipoLead: 'curiosidade' }, 600);
+    assert.equal(nm.blocos[0].secao, 'lead');
+    assert.equal(nm.pitchPct, 60);
+    assert.ok(!nm.blocos[0].resumo.includes('—'));
+    assert.ok(maps.mapToText({ ...nm, duracao: 600 }).includes('pitch em 60%'));
+    assert.throws(() => maps.readMap(root, '../x') ?? (() => { throw new Error('inválido'); })(), /inválido/);
+
+    // Pesquisa: comentários mais curtidos primeiro, sem repetir.
+    const corpus = pesq.commentsCorpus([{ titulo: 'v', comentarios: [{ texto: 'comentário pouco curtido aqui', likes: 1 }, { texto: 'comentário muito curtido aqui', likes: 50 }, { texto: 'COMENTÁRIO MUITO CURTIDO AQUI', likes: 3 }] }]);
+    assert.equal(corpus.usados, 2);
+    assert.ok(corpus.texto.indexOf('muito') < corpus.texto.indexOf('pouco'));
+    const pr = pesq.normalizeResearch({ dores: ['falta — tempo', { frase: 'medo', citacao: 'tenho medo', vezes: 3 }], palavras: ['grana'] });
+    assert.equal(pr.dores.length, 2);
+    assert.ok(!pr.dores[0].frase.includes('—'));
+
+    // Rotas novas.
+    const invoke = async (method, url, jsonBody = null) => {
+      let status = 0, body = '';
+      const listeners = {};
+      const req = { method, url, headers: {}, on(ev, fn) { listeners[ev] = fn; if (ev === 'end') { if (jsonBody && listeners.data) listeners.data(JSON.stringify(jsonBody)); fn(); } } };
+      await handleDashboardRequest(root, req, { writeHead(s) { status = s; }, setHeader() {}, end(chunk) { body = String(chunk ?? ''); } });
+      return { status, json: (() => { try { return JSON.parse(body); } catch { return body; } })() };
+    };
+    const g = (await invoke('GET', '/api/vsl/' + c.id)).json.vsl;
+    assert.equal(g.provasLista.length, 1);
+    assert.ok(Array.isArray(g.jobs) && g.mapaTempo.secoes.length === vsl.SECOES.length);
+    assert.equal((await invoke('POST', '/api/vsl/' + c.id + '/retencao', { csv: 'x' })).status >= 400, true);
+    assert.equal((await invoke('GET', '/api/vsl/' + c.id + '/kit/..%2Fvsl.json')).status, 404);
+    assert.equal((await invoke('POST', '/api/vsl/' + c.id + '/vincular', { slug: 'meu-video', papel: 'gravacao' })).json.ok, true);
+    assert.equal(vsl.readVsl(root, c.id).projetos[0].slug, 'meu-video');
+  } finally {
+    if (oldSk === undefined) delete process.env.STUDIO_SKILLS_DIRS; else process.env.STUDIO_SKILLS_DIRS = oldSk;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

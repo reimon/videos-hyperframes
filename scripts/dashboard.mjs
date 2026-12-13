@@ -20,6 +20,7 @@ import {
   saveSessionBrandKit,
 } from './brand_voice_session.mjs';
 import { runDoctor } from './doctor.mjs';
+import { enableLan, isLanHost, hasAccess, tryLogin, loginPage, tokenFile } from './lan_access.mjs';
 import { detectStudioEdits } from './sync_studio.mjs';
 import { listProjectAssets, saveProjectScenes, saveProjectCaptions, getAudioWaveformBars, getVideoFilmstrip } from './project_editor.mjs';
 import { interpretNleCommand, detectUserAiProvider, listUserAiProviders, runAiJsonPrompt } from './ai_command.mjs';
@@ -30,6 +31,11 @@ import { writeScript, savePlan, PLAN_FILE, scriptText as roteiroTexto } from './
 import { costSummary, recordUsage, copyLedger } from './ai_usage.mjs';
 import { listChannels, addChannel, updateChannel, removeChannel, postsForView, markSeen, thumbPath as channelThumbPath, assertHandle, assertCode, needsDailyRefresh, toolsReady } from './channels.mjs';
 import { listScripts, getScript, updateScript, deleteScript, scriptToMarkdown, scriptPatterns } from './script_library.mjs';
+import { SECOES as VSL_SECOES, DURACOES as VSL_DURACOES, FORMATOS as VSL_FORMATOS, CONSCIENCIA as VSL_CONSCIENCIA, listVsls, getVsl, createVsl, updateVsl, deleteVsl, startGeneration as startVslGeneration, rewriteSection as rewriteVslSection, vslToMarkdown, vslTexto, vslRulers, runVslTask, saveProva, provaPath, saveRetention, linkProject as linkVslProject, textoParaVoz } from './vsl.mjs';
+import { buildPlayerKit, kitFile, varianteFile } from './vsl_production.mjs';
+import { mapExample, readMap } from './vsl_maps.mjs';
+import { listSkills } from './skills_kb.mjs';
+import { checkVslUrl, cleanTags as cleanVslTags, listVslExamples, vslExampleTranscript, transcriberReady as vslTranscriberReady } from './vsl_examples.mjs';
 import {
   listProjectMediaDetailed,
   listSharedLibrary,
@@ -55,6 +61,7 @@ const UI_HTML_PATH = path.join(__dirname, 'dashboard_ui.html');
 const UI_ASSETS = {
   'dashboard_ui.css': { file: path.join(__dirname, 'dashboard_ui.css'), mime: 'text/css; charset=utf-8' },
   'dashboard_ui.js': { file: path.join(__dirname, 'dashboard_ui.js'), mime: 'text/javascript; charset=utf-8' },
+  'dashboard_ui_vsl.js': { file: path.join(__dirname, 'dashboard_ui_vsl.js'), mime: 'text/javascript; charset=utf-8' },
 };
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ALLOWED_ACTIONS = new Set([
@@ -242,7 +249,7 @@ function hostnameOf(hostHeader) {
 // Bloqueia CSRF de outros sites e DNS rebinding: o painel só atende o próprio host local.
 export function checkRequestOrigin(req) {
   const host = String(req.headers?.host ?? '');
-  if (host && !LOOPBACK_HOSTS.has(hostnameOf(host))) {
+  if (host && !LOOPBACK_HOSTS.has(hostnameOf(host)) && !isLanHost(hostnameOf(host))) {
     return 'Host não permitido. Acesse o painel por 127.0.0.1 ou localhost.';
   }
   const origin = req.headers?.origin;
@@ -253,7 +260,7 @@ export function checkRequestOrigin(req) {
     } catch {
       return 'Origem não permitida.';
     }
-    if (!LOOPBACK_HOSTS.has(o.hostname) || (host && o.host !== host)) {
+    if ((!LOOPBACK_HOSTS.has(o.hostname) && !isLanHost(o.hostname)) || (host && o.host !== host)) {
       return 'Origem não permitida.';
     }
   }
@@ -395,6 +402,22 @@ export async function handleDashboardRequest(root, req, res) {
     const blocked = checkRequestOrigin(req);
     if (blocked) {
       sendJson(res, 403, { ok: false, error: blocked });
+      return;
+    }
+    if (!hasAccess(req)) {
+      if (req.method === 'POST' && p === '/api/acesso') {
+        const body = await readBody(req);
+        const r = tryLogin(req, body.chave);
+        if (r.ok) res.setHeader('Set-Cookie', r.cookie);
+        sendJson(res, r.ok ? 200 : 401, { ok: r.ok, error: r.error });
+        return;
+      }
+      if (req.method === 'GET' && !p.startsWith('/api/')) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(loginPage());
+        return;
+      }
+      sendJson(res, 401, { ok: false, error: 'Entre com a chave de acesso do painel.' });
       return;
     }
 
@@ -1080,6 +1103,181 @@ export async function handleDashboardRequest(root, req, res) {
       }
       return;
     }
+    // ---------- Skills (valem para qualquer IA: o conteúdo entra no prompt) ----------
+    if (req.method === 'GET' && p === '/api/skills') {
+      const all = listSkills();
+      const nomes = ['vturb', 'direct-response-copy', 'copywriting', 'copy-editing', 'offers', 'pricing', 'marketing-psychology', 'video', 'emails', 'ab-testing', 'cro', 'marketing:brand-review', 'marketing:email-sequence'];
+      sendJson(res, 200, { ok: true, total: new Set([...all.values()].map((x) => x.dir)).size, vsl: nomes.map((n) => ({ nome: n, instalada: all.has(n), origem: all.get(n)?.origem ?? '' })) });
+      return;
+    }
+    // ---------- Exemplos de VSL (Biblioteca de referências com a tag "vsl") ----------
+    if (p === '/api/vsl-exemplos' || p.startsWith('/api/vsl-exemplos/')) {
+      try {
+        const jobsInfo = () => [...vslExampleJobs].map((id) => getJob(id)).filter(Boolean).map((j) => ({ id: j.id, label: j.label, status: j.status, log: j.logs.map((l) => l.text).join('').split('\n').filter(Boolean).slice(-6) }));
+        const startJob = (label, args) => {
+          const job = createJob({ label, command: process.execPath, args: [path.join(root, 'scripts', 'vsl_examples.mjs'), ...args], cwd: root, onFinish: () => { setTimeout(() => vslExampleJobs.delete(job.id), 10 * 60 * 1000).unref(); } });
+          vslExampleJobs.add(job.id);
+          return job;
+        };
+        if (req.method === 'GET' && p === '/api/vsl-exemplos') {
+          sendJson(res, 200, { ok: true, ...listVslExamples(root, { q: url.searchParams.get('q') || '', tag: url.searchParams.get('tag') || '' }), jobs: jobsInfo(), transcricaoLocal: vslTranscriberReady() });
+          return;
+        }
+        if (req.method === 'POST' && p === '/api/vsl-exemplos') {
+          const body = await readBody(req);
+          const brutos = String(body.links ?? '').split(/[\s,]+/).filter(Boolean).slice(0, 30);
+          const validos = [], invalidos = [];
+          for (const l of brutos) { const c = checkVslUrl(l); if (c.ok) validos.push(c.url); else invalidos.push({ link: l.slice(0, 200), erro: c.error }); }
+          if (!validos.length) { sendJson(res, 400, { ok: false, error: invalidos[0]?.erro || 'Cole pelo menos um link do YouTube ou do Instagram.', invalidos }); return; }
+          const tags = cleanVslTags(body.tags);
+          const job = startJob(`vsl-exemplos:${validos.length}`, ['import', ...tags.flatMap((t) => ['--tag', t]), ...(body.transcrever === false ? ['--sem-transcricao'] : []), ...validos]);
+          sendJson(res, 200, { ok: true, jobId: job.id, aceitos: validos.length, invalidos });
+          return;
+        }
+        if (req.method === 'POST' && p === '/api/vsl-exemplos/transcrever') {
+          if ([...vslExampleJobs].some((id) => getJob(id)?.label === 'vsl-exemplos:transcrever' && getJob(id)?.status === 'running')) { sendJson(res, 200, { ok: true, jaRodando: true }); return; }
+          const job = startJob('vsl-exemplos:transcrever', ['transcrever']);
+          sendJson(res, 200, { ok: true, jobId: job.id });
+          return;
+        }
+        const em = /^\/api\/vsl-exemplos\/([A-Za-z0-9_.-]+)(\/mapa)?$/.exec(p);
+        if (em && !em[2] && req.method === 'GET') {
+          const t = vslExampleTranscript(root, em[1]);
+          sendJson(res, t ? 200 : 404, t ? { ok: true, ...t, mapa: readMap(root, em[1]) } : { ok: false, error: 'Exemplo não encontrado.' });
+          return;
+        }
+        if (em && em[2] && req.method === 'POST') {
+          const body = await readBody(req);
+          sendJson(res, 200, { ok: true, mapa: await mapExample(root, em[1], { providerId: String(body.providerId ?? '') }) });
+          return;
+        }
+        sendJson(res, 404, { ok: false, error: 'Rota de exemplos desconhecida.' });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
+    // ---------- Estúdio de VSL ----------
+    if (p === '/api/vsl' || p.startsWith('/api/vsl/')) {
+      try {
+        if (req.method === 'GET' && p === '/api/vsl') {
+          sendJson(res, 200, { ok: true, itens: listVsls(root), secoes: VSL_SECOES, duracoes: VSL_DURACOES, formatos: VSL_FORMATOS, consciencia: VSL_CONSCIENCIA });
+          return;
+        }
+        if (req.method === 'POST' && p === '/api/vsl') {
+          sendJson(res, 200, { ok: true, vsl: createVsl(root, await readBody(req)) });
+          return;
+        }
+        if (req.method === 'GET' && p === '/api/vsl/reguas') {
+          sendJson(res, 200, vslRulers());
+          return;
+        }
+        const vm = /^\/api\/vsl\/(vsl-[a-z0-9-]+)(?:\/(gerar|md|anexar|secao|tarefa|kit|variante|prova|producao|pesquisa|retencao|vincular)(?:\/([A-Za-z0-9._-]+))?)?$/.exec(p);
+        if (!vm) { sendJson(res, 404, { ok: false, error: 'Rota de VSL desconhecida.' }); return; }
+        const [, id, sub, secId] = vm;
+        const withJobs = (v) => (v ? { ...v, jobs: [...(vslJobs.get(id) || [])].map((jid) => getJob(jid)).filter(Boolean).map((j) => ({ id: j.id, label: j.label, status: j.status, log: j.logs.map((l) => l.text).join('').split('\n').filter(Boolean).slice(-8) })) } : v);
+        const startVslJob = (label, script, args) => {
+          const job = createJob({ label, command: process.execPath, args: [path.join(root, 'scripts', script), ...args], cwd: root });
+          if (!vslJobs.has(id)) vslJobs.set(id, new Set());
+          vslJobs.get(id).add(job.id);
+          return job;
+        };
+        const jobRodando = (prefix) => [...(vslJobs.get(id) || [])].some((jid) => getJob(jid)?.status === 'running' && getJob(jid)?.label.startsWith(prefix));
+        const cfgFile = (obj) => {
+          const dir = path.join(root, 'work', 'vsl-jobs');
+          fs.mkdirSync(dir, { recursive: true });
+          const f = path.join(dir, `cfg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`);
+          fs.writeFileSync(f, JSON.stringify(obj));
+          return f;
+        };
+        if (!sub && req.method === 'GET') { const v = getVsl(root, id); sendJson(res, v ? 200 : 404, v ? { ok: true, vsl: withJobs(v) } : { ok: false, error: 'VSL não encontrada.' }); return; }
+        if (sub === 'tarefa' && ['anuncios', 'politicas', 'kit'].includes(secId) && req.method === 'POST') {
+          const body = await readBody(req);
+          sendJson(res, 200, { ok: true, vsl: withJobs(await runVslTask(root, id, secId, { providerId: String(body.providerId ?? '') })) });
+          return;
+        }
+        if (sub === 'kit' && !secId && req.method === 'POST') { buildPlayerKit(root, id); sendJson(res, 200, { ok: true, vsl: withJobs(getVsl(root, id)) }); return; }
+        if ((sub === 'kit' || sub === 'variante' || sub === 'prova') && secId && req.method === 'GET') {
+          const f = sub === 'kit' ? kitFile(root, id, secId) : sub === 'variante' ? varianteFile(root, id, secId) : provaPath(root, id, secId);
+          if (!f || !fs.existsSync(f)) { sendJson(res, 404, { ok: false, error: 'Arquivo não encontrado.' }); return; }
+          serveStaticMediaFile(f, req, res);
+          return;
+        }
+        if (sub === 'prova' && secId && req.method === 'POST') {
+          const buf = await readBinaryBody(req, 16 * 1024 * 1024);
+          const nome = decodeURIComponent(String(req.headers['x-filename'] ?? ''));
+          sendJson(res, 200, { ok: true, provas: saveProva(root, id, Number(secId), buf, nome), vsl: withJobs(getVsl(root, id)) });
+          return;
+        }
+        if (sub === 'retencao' && req.method === 'POST') {
+          const body = await readBody(req);
+          saveRetention(root, id, String(body.csv ?? '').slice(0, 2_000_000));
+          sendJson(res, 200, { ok: true, vsl: withJobs(getVsl(root, id)) });
+          return;
+        }
+        if (sub === 'vincular' && req.method === 'POST') {
+          const body = await readBody(req);
+          linkVslProject(root, id, { slug: String(body.slug ?? ''), papel: String(body.papel ?? 'vsl') });
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+        if (sub === 'producao' && req.method === 'POST') {
+          const body = await readBody(req);
+          if (jobRodando('vsl-producao')) { sendJson(res, 400, { ok: false, error: 'Já há uma produção desta VSL rodando.' }); return; }
+          const modo = ['storyboard', 'voice-kokoro', 'voice-gemini'].includes(body.modo) ? body.modo : 'storyboard';
+          const acao = body.acao === 'variantes' ? 'variantes' : 'formatos';
+          const cfg = { vslId: id, acao, modo, voice: String(body.voice ?? '').replace(/[^A-Za-z_]/g, '').slice(0, 30), formatos: (Array.isArray(body.formatos) ? body.formatos : ['narrada']).filter((f) => ['narrada', 'texto'].includes(f)), leads: (Array.isArray(body.leads) ? body.leads : []).map(Number).filter(Number.isInteger), renderizar: Boolean(body.renderizar) };
+          const job = startVslJob(`vsl-producao:${acao}`, 'vsl_production.mjs', ['run', cfgFile(cfg)]);
+          sendJson(res, 200, { ok: true, jobId: job.id });
+          return;
+        }
+        if (sub === 'pesquisa' && req.method === 'POST') {
+          const body = await readBody(req);
+          if (jobRodando('vsl-pesquisa')) { sendJson(res, 400, { ok: false, error: 'A pesquisa já está rodando.' }); return; }
+          const cfg = { urls: String(body.links ?? '').split(/[\s,]+/).filter(Boolean).slice(0, 15), busca: String(body.busca ?? '').slice(0, 120), maxVideos: Math.min(8, Number(body.maxVideos) || 5), providerId: String(body.providerId ?? '') };
+          const job = startVslJob('vsl-pesquisa', 'vsl_research.mjs', ['run', id, cfgFile(cfg)]);
+          sendJson(res, 200, { ok: true, jobId: job.id });
+          return;
+        }
+        if (!sub && req.method === 'PATCH') { updateVsl(root, id, await readBody(req)); sendJson(res, 200, { ok: true, vsl: getVsl(root, id) }); return; }
+        if (!sub && req.method === 'DELETE') { sendJson(res, 200, { ok: deleteVsl(root, id) }); return; }
+        if (sub === 'gerar' && req.method === 'POST') {
+          const body = await readBody(req);
+          const out = startVslGeneration(root, id, { providerId: String(body.providerId ?? ''), manterPlano: Boolean(body.manterPlano) });
+          sendJson(res, 200, { ok: true, jaRodando: Boolean(out.jaRodando), vsl: getVsl(root, id) });
+          return;
+        }
+        if (sub === 'secao' && secId && req.method === 'POST') {
+          const body = await readBody(req);
+          sendJson(res, 200, { ok: true, vsl: await rewriteVslSection(root, id, secId, { ajuste: String(body.ajuste ?? ''), providerId: String(body.providerId ?? '') }) });
+          return;
+        }
+        if (sub === 'md' && req.method === 'GET') {
+          const v = getVsl(root, id);
+          if (!v) { sendJson(res, 404, { ok: false, error: 'VSL não encontrada.' }); return; }
+          res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8', 'Content-Disposition': `attachment; filename="${id}.md"` });
+          res.end(vslToMarkdown(v));
+          return;
+        }
+        if (sub === 'anexar' && req.method === 'POST') {
+          // Depois de importar a gravação, guarda o roteiro da VSL junto do projeto de vídeo.
+          const body = await readBody(req);
+          const slug = String(body.slug ?? '');
+          const v = getVsl(root, id);
+          const dir = path.join(root, 'videos', slug);
+          if (!v || !SLUG_RE.test(slug) || !fs.existsSync(path.join(dir, 'video.json'))) { sendJson(res, 400, { ok: false, error: 'Projeto ou VSL inválido.' }); return; }
+          fs.writeFileSync(path.join(dir, 'roteiro-para-gravar.txt'), textoParaVoz(v) + '\n');
+          fs.writeFileSync(path.join(dir, 'vsl.md'), vslToMarkdown(v));
+          linkVslProject(root, id, { slug, papel: 'gravacao' });
+          sendJson(res, 200, { ok: true });
+          return;
+        }
+        sendJson(res, 405, { ok: false, error: 'Método não suportado.' });
+      } catch (err) {
+        sendJson(res, 400, { ok: false, error: err.message });
+      }
+      return;
+    }
     const versionMatch = req.method === 'POST' && /^\/api\/project\/([^/]+)\/nova-versao$/.exec(p);
     if (versionMatch) {
       const slug = decodeURIComponent(versionMatch[1]);
@@ -1285,6 +1483,8 @@ export async function handleDashboardRequest(root, req, res) {
 }
 
 const channelJobs = new Map();
+const vslExampleJobs = new Set();
+const vslJobs = new Map();
 
 /** Conferência diária dos canais: ao abrir o estúdio e a cada hora, se passou de 24 h. */
 export function scheduleDailyChannelRefresh(root, { intervalMs = 60 * 60 * 1000 } = {}) {
@@ -1313,9 +1513,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } catch {}
   const portIdx = process.argv.indexOf('--port');
   const port = portIdx !== -1 ? Number(process.argv[portIdx + 1]) : 4590;
+  const rede = process.argv.includes('--rede') || process.env.STUDIO_REDE === '1';
+  const comChave = process.argv.includes('--chave') || process.env.STUDIO_REDE_CHAVE === '1';
+  const lan = rede ? enableLan({ aberto: !comChave }) : null;
   const server = createDashboardServer(ROOT);
   scheduleDailyChannelRefresh(ROOT);
-  server.listen(port, '127.0.0.1', () => {
+  server.listen(port, rede ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(`Dublo Studio ativo em http://127.0.0.1:${port}`);
+    if (lan) {
+      console.log('Modo rede ligado. Nos outros computadores da rede, abra:');
+      for (const ip of lan.enderecos) console.log(`  http://${ip}:${port}`);
+      if (lan.token) {
+        console.log(`Chave de acesso (guardada em ${tokenFile()}): ${lan.token}`);
+        console.log('Quem tem a chave usa o estúdio com as suas IAs e arquivos. Para trocar, apague o arquivo e reinicie.');
+      } else {
+        console.log('Sem chave: qualquer computador da rede usa o estúdio com as suas IAs e arquivos. Para pedir chave, use --chave.');
+      }
+    }
   });
 }

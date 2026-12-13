@@ -30,6 +30,7 @@
     "doctor": "node scripts/studio.mjs doctor",
     "snapshot": "node scripts/studio.mjs snapshot",
     "studio:ui": "node scripts/dashboard.mjs",
+    "studio:rede": "node scripts/dashboard.mjs --rede",
     "test:studio": "node --test scripts/test_studio_features.mjs",
     "tts:configure": "python3 scripts/configure-gemini-tts.py",
     "tts:doctor": "node scripts/gemini-tts.mjs --doctor",
@@ -47,7 +48,8 @@
     "montage:tools": "PYTHONPATH=openmontage openmontage/.venv/bin/python -c 'import sys; sys.path.insert(0, \"openmontage\"); from tools.tool_registry import registry; registry.discover(); print(f\"OpenMontage: {len(registry.list_all())} ferramentas carregadas com sucesso.\")'",
     "montage:preflight": "PYTHONPATH=openmontage openmontage/.venv/bin/python -c 'import sys, json; sys.path.insert(0, \"openmontage\"); from tools.tool_registry import registry; print(json.dumps(registry.capability_catalog(), indent=2))'",
     "hypit": "./hypit/hypit",
-    "setup:canais": "bash scripts/setup_canais.sh"
+    "setup:canais": "bash scripts/setup_canais.sh",
+    "skills:sync": "node scripts/skills_sync.mjs"
   },
   "keywords": [],
   "author": "",
