@@ -164,7 +164,7 @@ npm run vsl:avatar -- v8-recuperacao /caminho/v8.md --provedor manual --nome "An
 - **Legendas:** distribuídas por sílabas e pausas, ancoradas nos silêncios reais de cada bloco. `npm run captions:script -- <nome> --whisper` refina os tempos com o Whisper sem trocar o texto. O `transcribe` comum é recusado nesses projetos (use `--forcar` se quiser mesmo).
 - **Ritmo:** cada clipe fora de 90 a 220 palavras/min aparece como alerta.
 - **Revisão premium:** `npm run qa:premium -- <nome> [video.mp4]` (sem arquivo, usa o último de `exports/`). Reprova marcador de roteiro na fala, legenda ou cena, quadro preto, falta de áudio, volume fora de -14 LUFS (±1,5), pico acima de -1 dBTP, legenda além do fim, resolução errada e duração a mais de 15% do alvo. Imagem parada por mais de 2,5 s vira aviso. O resultado fica em `QA-PREMIUM.md`.
-- **Limite atual:** só vertical 1080 × 1920. Roteiro horizontal é recusado; `--orientacao portrait` gera um rascunho vertical.
+- **16:9:** roteiro com Formato horizontal gera 1920 × 1080: painel de cenas 1080 × 1080 à esquerda, avatar à direita com a legenda na base. Cenas de tela cheia (person-kinetic, broll-full e afins) e o modo tela-cheia ainda são só verticais. `npm run new -- <nome> <video> --orientacao landscape` cria um projeto 16:9 a partir de qualquer gravação.
 
 ## Estúdio de VSL (aba VSL)
 

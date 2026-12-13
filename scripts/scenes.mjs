@@ -42,6 +42,13 @@ export function buildScenes(project, c) {
   const D = N(c.duration, 'duration');
   const H = 1080, LOW = 1920 - H;
   if ((c.layout?.topHeight ?? 1080) !== H) throw new Error('O sistema de cenas usa o painel superior de 1080 px.');
+  // 16:9 (1920x1080): o mesmo painel de cenas 1080x1080 fica à esquerda e a gravação ocupa a coluna
+  // da direita (840x1080), com a legenda na base dela. Os renderizadores de cena não mudam.
+  const LAND = c.layout?.orientation === 'landscape';
+  if (c.layout?.orientation && !['portrait', 'landscape'].includes(c.layout.orientation)) throw new Error('layout.orientation deve ser portrait ou landscape.');
+  const CW = LAND ? 1920 : 1080, CH = LAND ? 1080 : 1920;
+  const RW = LAND ? CW - H : 1080, RH = LAND ? H : LOW;
+  const CAP_W = LAND ? RW : 1080, CAP_H = LAND ? 280 : LOW;
   const th = {background:'#171b1a', foreground:'#f4f0e6', accent:'#eec66d', secondary:'#a5c3b3', ...c.theme};
   const B = th.background, F = th.foreground, A = th.accent, S = th.secondary;
   const scenes = c.scenes ?? [];
@@ -420,6 +427,8 @@ export function buildScenes(project, c) {
   fs.mkdirSync(path.join(project, 'compositions'), {recursive:true});
   let prevEnd = 0, html = '';
   const hasDynamicModes = scenes.some(s => FULL_MODES.has(s.type));
+  if (LAND && hasDynamicModes) throw new Error(`Em 16:9 só entram cenas do painel; tela cheia (${scenes.filter(s => FULL_MODES.has(s.type)).map(s => s.type).join(', ')}) ainda é só vertical.`);
+  if (LAND && c.layout?.mode === 'tela-cheia') throw new Error('O modo tela-cheia ainda é só vertical.');
   const hasThree = scenes.some(s => s.type === 'stage-3d' || s.type === 'stage-3d-full' || s.type === 'virtual-studio-3d');
   if (hasThree) ensureThreeVendor(project);
   const subFont = `@font-face{font-family:Manrope;src:url('assets/fonts/Manrope.ttf') format('truetype');font-weight:200 800;font-display:block}`;
@@ -546,7 +555,7 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
 .media-frame{width:100%;height:500px;border-radius:28px;border:2px solid rgba(165,195,179,.35);overflow:hidden;background:#1f2623}.media-frame img{width:100%;height:100%;object-fit:cover;display:block}.media-print{position:relative;width:100%}.media-frame .media-print img{height:auto}.media-ring{position:absolute;border:6px solid ${A};border-radius:18px;box-shadow:0 0 0 3px ${B},0 14px 34px rgba(0,0,0,.28)}
 .rail{position:absolute;left:64px;right:64px;bottom:44px;height:60px;z-index:2}.rail-labels{display:flex;justify-content:space-between;font-size:22px;letter-spacing:1.5px;font-weight:700;color:${S}}.rail-line{height:3px;background:rgba(165,195,179,.22);margin-top:18px}.rail-progress{height:100%;width:100%;background:${A};transform-origin:left center}`;
   const upperBody = `<div id="glow" data-layout-ignore></div><div class="masthead"><span>${E(c.series ?? '')}</span><span class="brand-name">${E(c.badge ?? '')}</span></div>${html}${rail}`;
-  const sub = (id, css, body, script, height, dur) => `<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body><template><style>${css}</style><div id="root" data-composition-id="${id}" data-width="1080" data-height="${height}" data-duration="${r2(dur)}">${body}</div><script>const tl=gsap.timeline({paused:true});\n${script}\nwindow.__timelines=window.__timelines||{};window.__timelines[${J(id)}]=tl;</script></template></body></html>`;
+  const sub = (id, css, body, script, height, dur, width = 1080) => `<!doctype html><html lang="pt-BR"><head><meta charset="UTF-8"></head><body><template><style>${css}</style><div id="root" data-composition-id="${id}" data-width="${width}" data-height="${height}" data-duration="${r2(dur)}">${body}</div><script>const tl=gsap.timeline({paused:true});\n${script}\nwindow.__timelines=window.__timelines||{};window.__timelines[${J(id)}]=tl;</script></template></body></html>`;
   fs.mkdirSync(path.join(project, 'compositions'), {recursive:true});
   fs.writeFileSync(path.join(project, 'compositions', 'upper.html'), sub('upper', upperCss, upperBody, (codeScenes.length ? [CODE_SCENE_RUNTIME, ...codeScenes] : []).concat(code).join('\n'), H, D));
   const fullPath = path.join(project, 'compositions', 'full.html');
@@ -598,7 +607,7 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
   const isCleanCap = cs.variant === 'clean';
   const capBoxCss = isCleanCap
     ? `position:absolute;top:${hasDynamicModes ? 470 : 30}px;left:64px;right:64px;margin:0 auto;width:fit-content;max-width:952px;text-align:center;font-size:${cs.fontSize}px;font-weight:800;line-height:1.3;letter-spacing:-.01em;padding:8px 20px;border-radius:12px;background:rgba(15,18,17,.82);text-shadow:0 2px 10px rgba(0,0,0,.85);${cs.uppercase ? 'text-transform:uppercase;' : ''}`
-    : `position:absolute;top:30px;left:90px;right:90px;margin:0;text-align:center;font-size:${cs.fontSize}px;font-weight:800;line-height:1.35;letter-spacing:-.02em;padding:12px 22px;border-radius:16px;background:${B};border:2px solid rgba(165,195,179,.4);${cs.uppercase ? 'text-transform:uppercase;' : ''}`;
+    : `position:absolute;top:30px;left:${LAND ? 40 : 90}px;right:${LAND ? 40 : 90}px;margin:0;text-align:center;font-size:${cs.fontSize}px;font-weight:800;line-height:1.35;letter-spacing:-.02em;padding:12px 22px;border-radius:16px;background:${B};border:2px solid rgba(165,195,179,.4);${cs.uppercase ? 'text-transform:uppercase;' : ''}`;
   const capCss = `${font}*{box-sizing:border-box}#root{position:absolute;inset:0;width:100%;height:100%;font-family:Manrope,sans-serif;color:${F};pointer-events:none;background:transparent}.cap{${capBoxCss}}.w{--on:0;background-image:linear-gradient(${A},${A});background-repeat:no-repeat;background-size:calc(var(--on)*100%) 100%;border-radius:6px;padding:0 4px}.kw{color:${A}}`;
   let capHosts = '';
   const compDir = path.join(project, 'compositions');
@@ -627,8 +636,8 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
       });
     });
     const capId = `captions-${ch}`;
-    fs.writeFileSync(path.join(project, 'compositions', `${capId}.html`), sub(capId, capCss, caps, capCode.join('\n'), LOW, sliceDur));
-    capHosts += `<div id="${capId}" class="caption-host clip" data-composition-id="${capId}" data-composition-src="compositions/${capId}.html" data-start="${r2(originT)}" data-duration="${r2(sliceDur)}" data-track-index="2" data-track-kind="captions" data-width="1080" data-height="${LOW}"></div>`;
+    fs.writeFileSync(path.join(project, 'compositions', `${capId}.html`), sub(capId, capCss, caps, capCode.join('\n'), CAP_H, sliceDur, CAP_W));
+    capHosts += `<div id="${capId}" class="caption-host clip" data-composition-id="${capId}" data-composition-src="compositions/${capId}.html" data-start="${r2(originT)}" data-duration="${r2(sliceDur)}" data-track-index="2" data-track-kind="captions" data-width="${CAP_W}" data-height="${CAP_H}"></div>`;
   }
   fs.rmSync(path.join(project, 'compositions', 'captions.html'), {force: true});
 
@@ -701,7 +710,7 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
   const safeGuideMode = envSafe === 'off' ? null : (envSafe || c.safeZoneGuide || null);
   let safeZoneCss = '';
   let safeZoneHtml = '';
-  if (safeGuideMode && ['all', 'reels', 'tiktok', 'shorts'].includes(String(safeGuideMode).toLowerCase())) {
+  if (!LAND && safeGuideMode && ['all', 'reels', 'tiktok', 'shorts'].includes(String(safeGuideMode).toLowerCase())) {
     const modeKey = String(safeGuideMode).toLowerCase();
     const spec = modeKey === 'all' ? universalSafeZone(1080, 1920) : PLATFORM_SAFE_ZONES[modeKey];
     const label = modeKey === 'all' ? 'ZONA SEGURA: REELS + TIKTOK + SHORTS' : `ZONA SEGURA: ${spec.name.toUpperCase()}`;
@@ -712,7 +721,9 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
   }
   const recCss = hasDynamicModes
     ? `#canvas-bg{position:absolute;inset:0;background:radial-gradient(circle at 30% 45%,rgba(238,198,109,.12),rgba(23,27,26,1) 68%);z-index:0}#rec-box{position:absolute;inset:0;overflow:hidden;z-index:1}#rec-zoom{position:absolute;inset:0;transform-origin:50% 72%}#rec-punch{position:absolute;inset:0;transform-origin:50% 72%}#rec-offset{position:absolute;left:0;top:${H}px;width:1080px;height:${LOW}px}#recording{position:absolute;left:0;top:0;width:1080px;height:${LOW}px;object-fit:${fit};object-position:${pos}}#upper-shell{position:absolute;left:0;top:0;width:1080px;height:${H}px;z-index:2}#upper{position:absolute;inset:0}.broll-vid{position:absolute;inset:0;width:1080px;height:1920px;object-fit:cover;z-index:3}#stage-full{position:absolute;inset:0;z-index:4}.caption-host{position:absolute;left:0;top:${H}px;width:1080px;height:${LOW}px;z-index:5}#divider{position:absolute;left:0;right:0;top:${H}px;height:2px;background:${A};z-index:6}#progress-track{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(23,27,26,.6);z-index:7}#progress{height:100%;width:100%;background:${A};transform-origin:left center}${safeZoneCss}`
-    : `#rec-wrap{position:absolute;left:0;top:${H}px;width:1080px;height:${LOW}px;overflow:hidden;background:#242d29}#rec-zoom{position:absolute;inset:0;transform-origin:${origin}}#recording{position:absolute;left:0;top:0;width:1080px;height:${LOW}px;object-fit:${fit};object-position:${pos}}#upper-shell{position:absolute;left:0;top:0;width:1080px;height:${H}px;z-index:1}#upper{position:absolute;inset:0}.caption-host{position:absolute;left:0;top:${H}px;width:1080px;height:${LOW}px;z-index:3}#divider{position:absolute;left:0;right:0;top:${H}px;height:2px;background:${A};z-index:4}#progress-track{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(23,27,26,.6);z-index:5}#progress{height:100%;width:100%;background:${A};transform-origin:left center}${safeZoneCss}`;
+    : LAND
+      ? `#rec-wrap{position:absolute;left:${H}px;top:0;width:${RW}px;height:${RH}px;overflow:hidden;background:#242d29}#rec-zoom{position:absolute;inset:0;transform-origin:${origin}}#recording{position:absolute;left:0;top:0;width:${RW}px;height:${RH}px;object-fit:${c.layout?.fit ?? 'cover'};object-position:${pos}}#upper-shell{position:absolute;left:0;top:0;width:${H}px;height:${H}px;z-index:1}#upper{position:absolute;inset:0}.caption-host{position:absolute;left:${H}px;top:${CH - CAP_H}px;width:${CAP_W}px;height:${CAP_H}px;z-index:3}#divider{position:absolute;top:0;bottom:0;left:${H}px;width:2px;background:${A};z-index:4}#progress-track{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(23,27,26,.6);z-index:5}#progress{height:100%;width:100%;background:${A};transform-origin:left center}`
+      : `#rec-wrap{position:absolute;left:0;top:${H}px;width:1080px;height:${LOW}px;overflow:hidden;background:#242d29}#rec-zoom{position:absolute;inset:0;transform-origin:${origin}}#recording{position:absolute;left:0;top:0;width:1080px;height:${LOW}px;object-fit:${fit};object-position:${pos}}#upper-shell{position:absolute;left:0;top:0;width:1080px;height:${H}px;z-index:1}#upper{position:absolute;inset:0}.caption-host{position:absolute;left:0;top:${H}px;width:1080px;height:${LOW}px;z-index:3}#divider{position:absolute;left:0;right:0;top:${H}px;height:2px;background:${A};z-index:4}#progress-track{position:absolute;left:0;right:0;bottom:0;height:5px;background:rgba(23,27,26,.6);z-index:5}#progress{height:100%;width:100%;background:${A};transform-origin:left center}${safeZoneCss}`;
   // Layout "tela cheia" (vídeo sem pessoa): sem a faixa da gravação; o painel de cenas fica no centro,
   // as legendas logo abaixo e o fundo da marca cobre a tela inteira. O áudio da gravação continua tocando.
   const telaCheia = c.layout?.mode === 'tela-cheia';
@@ -720,7 +731,7 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
   const fullFrameCss = telaCheia
     ? `#rec-wrap,#rec-box{opacity:0}#canvas-bg{background:${B}}#root::before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 38%,${A}1f,transparent 62%);z-index:0}#upper-shell{top:${FULL_TOP}px}.adv-upper{top:${FULL_TOP}px}.caption-host{top:${FULL_CAP}px}#divider{display:none}`
     : '';
-  const index = `<!doctype html><html lang="pt-BR" data-resolution="portrait"><head><meta charset="UTF-8"><meta name="viewport" content="width=1080,height=1920"><title>${E(c.name)}</title><script src="assets/vendor/gsap.min.js"></script><style>${font}*{box-sizing:border-box}html,body{margin:0;width:1080px;height:1920px;overflow:hidden;background:${B};color:${F};font-family:Manrope,sans-serif}#root{position:relative;width:100%;height:100%;overflow:hidden;background:${B}}#cap-layer{position:absolute;inset:0;pointer-events:none;z-index:5}${recCss}${advCss}${fullFrameCss}</style></head><body><div id="root" data-composition-id="main" data-duration="${r2(D)}" data-width="1080" data-height="1920">${recMarkup}${audioTag}<div id="upper-shell"><div id="upper" class="clip" data-composition-id="upper" data-composition-src="compositions/upper.html" data-start="0" data-duration="${r2(D)}" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="${H}"></div></div>${brollVidTags}${fullHost}${advHostMarkup}<div id="cap-layer">${capHosts}</div><div id="divider" data-layout-ignore></div><div id="progress-track" data-layout-ignore><div id="progress"></div></div>${safeZoneHtml}</div><script>${initMain.join('\n')}\nconst tl=gsap.timeline({paused:true});\n${main.join('\n')}\nwindow.__timelines=window.__timelines||{};window.__timelines['main']=tl;</script></body></html>`;
+  const index = `<!doctype html><html lang="pt-BR" data-resolution="${LAND ? 'landscape' : 'portrait'}"><head><meta charset="UTF-8"><meta name="viewport" content="width=${CW},height=${CH}"><title>${E(c.name)}</title><script src="assets/vendor/gsap.min.js"></script><style>${font}*{box-sizing:border-box}html,body{margin:0;width:${CW}px;height:${CH}px;overflow:hidden;background:${B};color:${F};font-family:Manrope,sans-serif}#root{position:relative;width:100%;height:100%;overflow:hidden;background:${B}}#cap-layer{position:absolute;inset:0;pointer-events:none;z-index:5}${recCss}${advCss}${fullFrameCss}</style></head><body><div id="root" data-composition-id="main" data-duration="${r2(D)}" data-width="${CW}" data-height="${CH}">${recMarkup}${audioTag}<div id="upper-shell"><div id="upper" class="clip" data-composition-id="upper" data-composition-src="compositions/upper.html" data-start="0" data-duration="${r2(D)}" data-track-index="1" data-track-kind="graphics" data-width="1080" data-height="${H}"></div></div>${brollVidTags}${fullHost}${advHostMarkup}<div id="cap-layer">${capHosts}</div><div id="divider" data-layout-ignore></div><div id="progress-track" data-layout-ignore><div id="progress"></div></div>${safeZoneHtml}</div><script>${initMain.join('\n')}\nconst tl=gsap.timeline({paused:true});\n${main.join('\n')}\nwindow.__timelines=window.__timelines||{};window.__timelines['main']=tl;</script></body></html>`;
   fs.writeFileSync(path.join(project, 'index.html'), index);
   fs.writeFileSync(path.join(project, 'index.motion.json'), JSON.stringify({duration:D, assertions}, null, 2) + '\n');
   events.sort((a, b) => a.t - b.t);
@@ -736,5 +747,5 @@ ${c.layout?.mode === 'tela-cheia' ? '#root{background:transparent}#glow{display:
     lastSfx = e.t;
   }
   fs.writeFileSync(path.join(project, 'sfx-cues.json'), JSON.stringify(sfxCues, null, 2) + '\n');
-  return {duration:D, scenes:scenes.length, dynamicModes:hasDynamicModes, captionGroups:groups.length, events:events.length, sfxCues:sfxCues.length, punchIns:(c.punchIns ?? []).length, personTrack:{aplicadas:personEntries.length - personTl.pending.length, pendentes:personTl.pending.map(e => `${e.op} ${e.start}-${e.end}s`)}, composition:'scenes'};
+  return {duration:D, scenes:scenes.length, dynamicModes:hasDynamicModes, captionGroups:groups.length, events:events.length, sfxCues:sfxCues.length, punchIns:(c.punchIns ?? []).length, personTrack:{aplicadas:personEntries.length - personTl.pending.length, pendentes:personTl.pending.map(e => `${e.op} ${e.start}-${e.end}s`)}, composition:'scenes', orientation:LAND ? 'landscape' : 'portrait'};
 }

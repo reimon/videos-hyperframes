@@ -111,6 +111,10 @@ try {
    c.punch={origin:'48% 42%',scale:1.09};c.punchIns=[];
    c.captionStyle={maxWords:3,maxChars:24,fontSize:48,pause:0.3,keywords:[]};
    c.demo=false;
+   const oIdx=args.indexOf('--orientacao');
+   const orientacao=oIdx!==-1?args[oIdx+1]:args.find(x=>x.startsWith('--orientacao='))?.split('=')[1];
+   if(orientacao && !['portrait','landscape'].includes(orientacao)) throw new Error('--orientacao deve ser portrait ou landscape.');
+   if(orientacao==='landscape') c.layout={...c.layout,orientation:'landscape',fit:'cover',objectPosition:'50% 40%'};
    write(path.join(dest,'video.json'),c);
    write(path.join(dest,'legendas.json'),{reviewed:false,language:'pt-BR',captions:[]});
    for(const file of ['transcricao-original.json','transcricao.txt']) fs.rmSync(path.join(dest,file),{force:true});
@@ -120,7 +124,7 @@ try {
    write(path.join(dest,'source.json'),{originalFile:path.basename(source),originalDuration,duration,importedAt:new Date().toISOString(),hasAudio:probe.streams.some(s=>s.codec_type==='audio'),sourceTransfer:sourceVideo.color_transfer,hdrToSdr:hdr,hdrMethod,normalization:`H.264, 60 fps, áudio original transcodificado uma vez${hdr?`, HDR para SDR BT.709 via ${hdrMethod==='videotoolbox'?'VideoToolbox':'zscale + tonemap (hable)'}`:''}`});
    const meta=read(path.join(dest,'meta.json'));meta.name=name;meta.id=`video-${name}`;write(path.join(dest,'meta.json'),meta);
    fs.writeFileSync(path.join(dest,'BRIEF.md'),`---\nworkflow: general-video\nflow: automation\nstoryboard: yes\n---\n\n# ${name}\n\nGravação original preservada. Tela dividida, animações acima e gravação abaixo. Planejar com transcrição real, sem inventar conteúdo. Sem Arcads. Aprovar plano e enquadramento antes de implementar.\n`);
-   try {
+   if(orientacao!=='landscape') try {
      const af=autoFrameProject(dest);
      console.log(`Enquadramento automático (${af.detection.method}): ${af.framing.recordingFrame.width}x${af.framing.recordingFrame.height} em (${af.framing.recordingFrame.x}, ${af.framing.recordingFrame.y}), punch ${af.framing.punchOrigin}.`);
    } catch(afErr) {

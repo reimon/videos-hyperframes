@@ -98,9 +98,6 @@ export function runVslAvatar(root, opts, log = console.log) {
       vsl.pendentes.map(p => `  - ${p.bloco}: ${p.pendencia}`).join('\n'));
   }
   const orientation = opts.orientacao || vsl.orientation;
-  if (orientation === 'landscape') {
-    throw new Error(`${vsl.video || 'Este vídeo'} é horizontal (16:9) e o layout do estúdio ainda só monta 1080×1920. Para um rascunho vertical, use --orientacao portrait.`);
-  }
   log(`${vsl.title}: ${vsl.blocos.length} blocos, ${orientation}, fornecedor ${opts.provider}${vsl.abertura ? `, abertura ${vsl.abertura}` : ''}.`);
   const workDir = path.join(root, 'work', 'vsl-avatar', opts.nome);
   const cfg = { provider: opts.provider, orientation, avatarId: opts.avatarId, voiceId: opts.voiceId };
@@ -112,6 +109,7 @@ export function runVslAvatar(root, opts, log = console.log) {
 
   const newArgs = [path.join(root, 'scripts', 'studio.mjs'), 'new', opts.nome, avatarMp4];
   if (opts.marca) newArgs.push('--brand', opts.marca);
+  newArgs.push('--orientacao', orientation);
   const r = spawnSync(process.execPath, newArgs, { cwd: root, stdio: 'inherit' });
   if (r.status !== 0) throw new Error('Falha ao criar o projeto a partir do avatar.');
 
