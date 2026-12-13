@@ -20,6 +20,7 @@ import {
   saveSessionBrandKit,
 } from './brand_voice_session.mjs';
 import { runDoctor } from './doctor.mjs';
+import { enableLan, isLanHost, hasAccess, tryLogin, loginPage, tokenFile } from './lan_access.mjs';
 import { detectStudioEdits } from './sync_studio.mjs';
 import { listProjectAssets, saveProjectScenes, saveProjectCaptions, getAudioWaveformBars, getVideoFilmstrip } from './project_editor.mjs';
 import { interpretNleCommand, detectUserAiProvider, listUserAiProviders, runAiJsonPrompt } from './ai_command.mjs';
@@ -248,7 +249,7 @@ function hostnameOf(hostHeader) {
 // Bloqueia CSRF de outros sites e DNS rebinding: o painel só atende o próprio host local.
 export function checkRequestOrigin(req) {
   const host = String(req.headers?.host ?? '');
-  if (host && !LOOPBACK_HOSTS.has(hostnameOf(host))) {
+  if (host && !LOOPBACK_HOSTS.has(hostnameOf(host)) && !isLanHost(hostnameOf(host))) {
     return 'Host não permitido. Acesse o painel por 127.0.0.1 ou localhost.';
   }
   const origin = req.headers?.origin;
@@ -259,7 +260,7 @@ export function checkRequestOrigin(req) {
     } catch {
       return 'Origem não permitida.';
     }
-    if (!LOOPBACK_HOSTS.has(o.hostname) || (host && o.host !== host)) {
+    if ((!LOOPBACK_HOSTS.has(o.hostname) && !isLanHost(o.hostname)) || (host && o.host !== host)) {
       return 'Origem não permitida.';
     }
   }
@@ -401,6 +402,22 @@ export async function handleDashboardRequest(root, req, res) {
     const blocked = checkRequestOrigin(req);
     if (blocked) {
       sendJson(res, 403, { ok: false, error: blocked });
+      return;
+    }
+    if (!hasAccess(req)) {
+      if (req.method === 'POST' && p === '/api/acesso') {
+        const body = await readBody(req);
+        const r = tryLogin(req, body.chave);
+        if (r.ok) res.setHeader('Set-Cookie', r.cookie);
+        sendJson(res, r.ok ? 200 : 401, { ok: r.ok, error: r.error });
+        return;
+      }
+      if (req.method === 'GET' && !p.startsWith('/api/')) {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end(loginPage());
+        return;
+      }
+      sendJson(res, 401, { ok: false, error: 'Entre com a chave de acesso do painel.' });
       return;
     }
 
@@ -1496,9 +1513,22 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   } catch {}
   const portIdx = process.argv.indexOf('--port');
   const port = portIdx !== -1 ? Number(process.argv[portIdx + 1]) : 4590;
+  const rede = process.argv.includes('--rede') || process.env.STUDIO_REDE === '1';
+  const comChave = process.argv.includes('--chave') || process.env.STUDIO_REDE_CHAVE === '1';
+  const lan = rede ? enableLan({ aberto: !comChave }) : null;
   const server = createDashboardServer(ROOT);
   scheduleDailyChannelRefresh(ROOT);
-  server.listen(port, '127.0.0.1', () => {
+  server.listen(port, rede ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(`Dublo Studio ativo em http://127.0.0.1:${port}`);
+    if (lan) {
+      console.log('Modo rede ligado. Nos outros computadores da rede, abra:');
+      for (const ip of lan.enderecos) console.log(`  http://${ip}:${port}`);
+      if (lan.token) {
+        console.log(`Chave de acesso (guardada em ${tokenFile()}): ${lan.token}`);
+        console.log('Quem tem a chave usa o estúdio com as suas IAs e arquivos. Para trocar, apague o arquivo e reinicie.');
+      } else {
+        console.log('Sem chave: qualquer computador da rede usa o estúdio com as suas IAs e arquivos. Para pedir chave, use --chave.');
+      }
+    }
   });
 }

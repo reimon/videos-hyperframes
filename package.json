@@ -29,6 +29,7 @@
     "doctor": "node scripts/studio.mjs doctor",
     "snapshot": "node scripts/studio.mjs snapshot",
     "studio:ui": "node scripts/dashboard.mjs",
+    "studio:rede": "node scripts/dashboard.mjs --rede",
     "test:studio": "node --test scripts/test_studio_features.mjs",
     "tts:configure": "python3 scripts/configure-gemini-tts.py",
     "tts:doctor": "node scripts/gemini-tts.mjs --doctor",

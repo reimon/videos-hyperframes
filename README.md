@@ -169,6 +169,10 @@ A IA não inventa provas, números nem histórias. O que faltar vira marcador `[
 - **Player**: headline, textos de miniatura (antes do play, pausa antes e depois do pitch), botão e o segundo em que o botão aparece; gera as miniaturas PNG e o `kit.json`.
 - **Retenção**: cole o CSV do player (tempo e %); o estúdio marca as maiores quedas, mostra o trecho do roteiro e reescreve aquele bloco. Os tempos vêm das legendas do projeto ligado à VSL ou de uma estimativa a 145 palavras/min.
 
+## Painel na rede local
+
+`npm run studio:rede` abre o painel, sem chave, para os outros computadores da rede (`http://<IP desta máquina>:4590`): qualquer um na rede usa o estúdio com as IAs, as contas e os arquivos desta máquina. Para exigir chave, use `npm run studio:rede -- --chave`: a chave aparece no terminal e fica em `~/.config/videos-hyperframes/painel-rede.token` (fora do repositório; apague o arquivo e reinicie para trocar). O Studio ao vivo (`:4567`) continua só local.
+
 ## Skills em qualquer IA
 
 As skills de marketing e VSL valem para qualquer IA conectada, seja Claude, Codex, Gemini CLI ou Gemini API. São elas: `vturb`, `direct-response-copy`, os plugins `marketing-skills` e `marketing`.
