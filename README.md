@@ -169,6 +169,10 @@ A IA não inventa provas, números nem histórias. O que faltar vira marcador `[
 - **Player**: headline, textos de miniatura (antes do play, pausa antes e depois do pitch), botão e o segundo em que o botão aparece; gera as miniaturas PNG e o `kit.json`.
 - **Retenção**: cole o CSV do player (tempo e %); o estúdio marca as maiores quedas, mostra o trecho do roteiro e reescreve aquele bloco. Os tempos vêm das legendas do projeto ligado à VSL ou de uma estimativa a 145 palavras/min.
 
+## Biblioteca em outro computador
+
+A pasta `library/` (exemplos de VSL em vídeo, transcrições com tempo em `library/vsl/transcricoes/`, mapas e VSLs) fica no repositório privado `reimon/videos-hyperframes-biblioteca`, com os vídeos no Git LFS. Na pasta do projeto: `git lfs install && git clone https://github.com/reimon/videos-hyperframes-biblioteca.git library`. Os vídeos são de terceiros, só para estudo: mantenha o repositório privado.
+
 ## Painel na rede local
 
 `npm run studio:rede` abre o painel, sem chave, para os outros computadores da rede (`http://<IP desta máquina>:4590`): qualquer um na rede usa o estúdio com as IAs, as contas e os arquivos desta máquina. Para exigir chave, use `npm run studio:rede -- --chave`: a chave aparece no terminal e fica em `~/.config/videos-hyperframes/painel-rede.token` (fora do repositório; apague o arquivo e reinicie para trocar). O Studio ao vivo (`:4567`) continua só local.

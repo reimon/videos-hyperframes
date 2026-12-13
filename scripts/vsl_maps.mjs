@@ -39,8 +39,10 @@ export function timedSegments(words, passo = 25) {
 }
 
 function wordsOf(root, refId) {
-  const f = path.join(root, 'work', 'vsl-exemplos', refId, 'transcripts', 'source.json');
-  try { return JSON.parse(fs.readFileSync(f, 'utf8')).words || []; } catch { return []; }
+  for (const base of [path.join(root, 'library', 'vsl', 'transcricoes'), path.join(root, 'work', 'vsl-exemplos')]) {
+    try { return JSON.parse(fs.readFileSync(path.join(base, refId, 'transcripts', 'source.json'), 'utf8')).words || []; } catch { /* próxima pasta */ }
+  }
+  return [];
 }
 
 export function buildMapPrompt(item, segmentos) {

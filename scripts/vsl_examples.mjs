@@ -40,6 +40,9 @@ const asrPython = () => path.join(process.env.HOME || os.homedir(), '.local', 's
 export const transcriberReady = () => fs.existsSync(asrPython());
 
 // Transcreve com o faster-whisper do ambiente local (npm run video-use:setup-local).
+// Transcrição com tempo por palavra fica em library/ (vai junto com a biblioteca de vídeos).
+export const transcriptDir = (root, refId) => path.join(root, 'library', 'vsl', 'transcricoes', refId);
+
 export function transcribeLocal(root, videoPath, { language = '', model = 'small', workDir } = {}) {
   if (!transcriberReady()) throw new Error('Transcrição local não instalada: rode npm run video-use:setup-local.');
   fs.mkdirSync(workDir, { recursive: true });
@@ -65,7 +68,7 @@ export async function importVslExample(root, { url, tags = [], transcribe = true
       log('Sem transcrição local instalada; o exemplo fica sem texto (npm run video-use:setup-local).');
     } else {
       log('Transcrevendo no computador (pode levar alguns minutos em vídeos longos)...');
-      const tr = transcribeLocal(root, item.videoPath, { language: item.language && item.language !== 'auto' ? item.language : '', workDir: path.join(root, 'work', 'vsl-exemplos', item.refId) });
+      const tr = transcribeLocal(root, item.videoPath, { language: item.language && item.language !== 'auto' ? item.language : '', workDir: transcriptDir(root, item.refId) });
       item = updateReferenceMeta(root, item.refId, { transcript: tr.text });
       log(`Transcrição pronta: ${item.wordCount} palavras.`);
     }
@@ -102,7 +105,7 @@ export async function transcribePending(root, { ids = [], log = () => {} } = {})
   for (const [n, it] of pend.entries()) {
     log(`[${n + 1}/${pend.length}] Transcrevendo ${it.title} (${Math.round((it.duration || 0) / 60)} min)...`);
     try {
-      const tr = transcribeLocal(root, it.videoPath, { language: it.language && it.language !== 'auto' ? it.language : '', workDir: path.join(root, 'work', 'vsl-exemplos', it.refId) });
+      const tr = transcribeLocal(root, it.videoPath, { language: it.language && it.language !== 'auto' ? it.language : '', workDir: transcriptDir(root, it.refId) });
       const up = updateReferenceMeta(root, it.refId, { transcript: tr.text });
       log(`  pronto: ${up.wordCount} palavras.`);
       ok++;
