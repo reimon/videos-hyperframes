@@ -54,3 +54,6 @@ finish-browser-complete.mp3
 .env.*
 **/.env.*
 *.log
+
+# Arquivo local de chaves SSH: nunca versionar
+authorized_keys

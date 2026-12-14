@@ -141,6 +141,31 @@ A tela inicial do dashboard (`npm run dashboard`) é o **Criar vídeo**, uma con
 - **Custo**: cada chamada de IA (roteiro, cenas sob medida, Editor) fica em `videos/<slug>/custo.json` com tokens e o custo que a própria CLI informa (preço de tabela da API). Com login de assinatura na CLI, esse valor não é cobrado à parte; só é cobrado o que roda com chave de API e as APIs pagas do `npm run custo`. O resumo aparece ao fim do Criar vídeo e no Editor.
 - **Trocar tipo ou layout**: no Editor, a barra acima do painel abre os tipos e layouts e gera `<slug>-v2`, `-v3`... com a mesma fala, legendas e roteiro, redesenhando as cenas no novo tipo. A versão anterior não é alterada.
 
+## VSL com avatar a partir de um roteiro `.md`
+
+Transforma um roteiro em tabela (`| Tempo | Bloco | Fala | Tela |`, formato de `docs/vsl-teste-vocacional/*.md` do projeto da mentoria) num projeto do estúdio, com o avatar gerado **bloco a bloco** e a legenda com o **texto exato** do roteiro.
+
+```bash
+# HeyGen (chave em ~/.config/videos-hyperframes/heygen.env)
+npm run vsl:avatar -- v8-recuperacao /caminho/v8-whatsapp-email.md --nome "Ana"
+
+# Qualquer outro sistema com linha de comando: {texto} é um .txt com a fala
+AVATAR_CMD='meu-cli --texto {texto} --saida {saida} --orientacao {orientacao}' \
+  npm run vsl:avatar -- v8-recuperacao /caminho/v8.md --provedor comando --nome "Ana"
+
+# Sistema só com site: o comando lista os blocos, você gera e salva <id>.mp4 na pasta indicada
+npm run vsl:avatar -- v8-recuperacao /caminho/v8.md --provedor manual --nome "Ana"
+```
+
+- **Pendências bloqueiam.** `**[A CONFIRMAR: ...]**` e `[NOME]` impedem a geração. Use `--nome` e `--resolver resolucoes.json` (`{"início da pendência": "texto final"}`; `""` remove o trecho).
+- **Aberturas alternativas:** `--abertura B`. Sem a opção, usa a primeira.
+- **Cache por bloco** em `work/avatar-cache/`: mudar um bloco só gera ele de novo. A chave é fornecedor + avatar + voz + orientação + texto falado.
+- **Pronúncia:** `config/pronuncia.json` troca só o que o avatar fala (ex.: KatsuAI). A legenda mantém a grafia certa.
+- **Legendas:** distribuídas por sílabas e pausas, ancoradas nos silêncios reais de cada bloco. `npm run captions:script -- <nome> --whisper` refina os tempos com o Whisper sem trocar o texto. O `transcribe` comum é recusado nesses projetos (use `--forcar` se quiser mesmo).
+- **Ritmo:** cada clipe fora de 90 a 220 palavras/min aparece como alerta.
+- **Revisão premium:** `npm run qa:premium -- <nome> [video.mp4]` (sem arquivo, usa o último de `exports/`). Reprova marcador de roteiro na fala, legenda ou cena, quadro preto, falta de áudio, volume fora de -14 LUFS (±1,5), pico acima de -1 dBTP, legenda além do fim, resolução errada e duração a mais de 15% do alvo. Imagem parada por mais de 2,5 s vira aviso. O resultado fica em `QA-PREMIUM.md`.
+- **16:9:** roteiro com Formato horizontal gera 1920 × 1080: painel de cenas 1080 × 1080 à esquerda, avatar à direita com a legenda na base. Nas cenas de tela cheia (person-kinetic, broll-full, pip-demo, floating-overlay e as avançadas) a pessoa ocupa o quadro inteiro e a legenda vai para o centro; no modo tela-cheia o painel fica centralizado com a legenda embaixo. `npm run new -- <nome> <video> --orientacao landscape` cria um projeto 16:9 a partir de qualquer gravação.
+
 ## Estúdio de VSL (aba VSL)
 
 Área para criar vídeos de vendas, do briefing ao vídeo:

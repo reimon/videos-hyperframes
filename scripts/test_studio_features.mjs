@@ -2005,3 +2005,91 @@ test('VSL: lead por último, fala sem marcadores, provas, anúncios, políticas,
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('vsl_md lê o roteiro, escolhe a abertura e recusa pendências', async () => {
+  const md = await import('./vsl_md.mjs');
+  const texto = [
+    '# V9 · Teste', '', '| Item | Valor |', '|---|---|', '| Duração | 1 min 5 s |', '| Formato | Vertical · celular |', '',
+    '## Roteiro', '', '**A · pela dor**', '', '> “Abertura A falada.”', '', '**B · pela história**', '', '> “Abertura B falada.”', '',
+    '| Tempo | Bloco | Fala | Tela |', '|---|---|---|---|',
+    '| 0:00–0:05 |  | Abertura A ou B. | Rosto. |',
+    '| 0:05–0:20 | História | “Eu sou [NOME]. A KatsuAI ajuda.<br>Segunda frase.” | Tela. |',
+    '| 0:20–0:30 | Pedido | “Clique **[A CONFIRMAR: frase da garantia]** agora.” | Seta. |', '',
+    '## O que precisa estar na tela', '', '- Rosto',
+  ].join('\n');
+  const p = md.parseVslMarkdown(texto);
+  assert.equal(p.video, 'V9');
+  assert.equal(p.orientation, 'portrait');
+  assert.equal(p.duracaoAlvo, 65);
+  assert.deepEqual(Object.keys(p.aberturas), ['A', 'B']);
+  assert.equal(p.blocos.length, 3);
+
+  const pend = md.prepareBlocks(p, {});
+  assert.equal(pend.pendentes.length, 2);
+
+  const ok = md.prepareBlocks(p, { abertura: 'B', nome: 'Ana', resolucoes: { 'frase da garantia': 'com garantia' }, pronuncia: { KatsuAI: 'Cátsu ei ai' } });
+  assert.equal(ok.pendentes.length, 0);
+  assert.equal(ok.blocos[0].fala, 'Abertura B falada.');
+  assert.equal(ok.blocos[1].fala, 'Eu sou Ana. A KatsuAI ajuda. Segunda frase.');
+  assert.match(ok.blocos[1].falaVoz, /Cátsu ei ai/);
+  assert.equal(ok.blocos[2].fala, 'Clique com garantia agora.');
+  assert.throws(() => md.prepareBlocks(p, { abertura: 'Z' }), /não existe/);
+});
+
+test('script_captions mantém o texto do roteiro e ancora nos silêncios', async () => {
+  const sc = await import('./script_captions.mjs');
+  // Duas frases; silêncio real entre 2,0 e 2,6 s. A fronteira tem que cair nele.
+  const est = sc.estimateBlockWords('Primeira frase curta aqui. Segunda frase.', 4, [{ start: 0, end: 0.3 }, { start: 2.0, end: 2.6 }, { start: 3.8, end: Infinity }]);
+  assert.equal(est.length, 6);
+  assert.equal(est[0].start, 0.3);
+  assert.ok(Math.abs(est[3].end - 2.0) < 1e-9);
+  assert.ok(Math.abs(est[4].start - 2.6) < 1e-9);
+  assert.ok(Math.abs(est.at(-1).end - 3.8) < 1e-9);
+
+  // Whisper ouviu "Caikétsu" no lugar de "Kaiketsu": o texto fica o do roteiro.
+  const words = sc.estimateBlockWords('A Kaiketsu monta o plano.', 2, []);
+  const heard = [{ word: 'A', start: 0.1, end: 0.2 }, { word: 'Caikétsu', start: 0.2, end: 0.7 }, { word: 'monta', start: 0.8, end: 1.1 }, { word: 'o', start: 1.1, end: 1.2 }, { word: 'plano.', start: 1.2, end: 1.7 }];
+  const r = sc.refineWithTranscript(words, heard);
+  assert.equal(r.ratio, 0.8);
+  assert.deepEqual(r.words.map(w => w.word), ['A', 'Kaiketsu', 'monta', 'o', 'plano.']);
+  assert.equal(r.words[2].start, 0.8);
+  assert.ok(r.words[1].start >= 0.2 && r.words[1].end <= 0.8);
+});
+
+test('avatar_blocks junta clipes sem perder sincronia e qa_premium acha marcadores', async () => {
+  const ab = await import('./avatar_blocks.mjs');
+  const qa = await import('./qa_premium.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avatar-blocks-'));
+  try {
+    const clips = [1.3, 2.1].map((d, i) => {
+      const f = path.join(dir, `c${i}.mp4`);
+      const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `color=c=gray:s=360x640:r=25:d=${d}`, '-f', 'lavfi', '-i', `sine=f=300:d=${d}:sample_rate=44100`, '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', f]);
+      assert.equal(r.status, 0);
+      return { block: { id: `b0${i + 1}`, bloco: '', fala: 'um dois três' }, file: f, info: ab.probeMedia(f) };
+    });
+    const out = path.join(dir, 'final.mp4');
+    const { duration, tempos } = ab.concatClips(clips, 'portrait', out, { gap: 0.2 });
+    const info = ab.probeMedia(out);
+    assert.equal(info.width, 1080);
+    assert.equal(info.height, 1920);
+    assert.ok(Math.abs(tempos[1].start - (clips[0].info.duration + 0.2)) < 1e-6);
+    assert.ok(Math.abs(duration - tempos[1].end) < 0.1, `duração ${duration} vs fim ${tempos[1].end}`);
+    assert.equal(ab.cacheKey({ provider: 'heygen', orientation: 'portrait', falaVoz: 'x' }), ab.cacheKey({ provider: 'heygen', orientation: 'portrait', falaVoz: 'x' }));
+    assert.notEqual(ab.cacheKey({ provider: 'heygen', orientation: 'portrait', falaVoz: 'x' }), ab.cacheKey({ provider: 'heygen', orientation: 'portrait', falaVoz: 'y' }));
+    assert.deepEqual(ab.checkClip({ fala: 'uma frase com seis palavras aqui' }, { hasVideo: true, hasAudio: true, duration: 2.4 }).problems, []);
+    assert.match(ab.checkClip({ fala: 'só duas' }, { hasVideo: true, hasAudio: true, duration: 10 }).problems.join(), /ritmo/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  assert.equal(qa.checkText({ blocos: [{ id: 'b01', fala: 'Eu sou [NOME].' }] }).length, 1);
+  assert.equal(qa.checkText({ captions: [{ words: [{ word: '**[A' }, { word: 'CONFIRMAR:' }] }] }).length, 1);
+  assert.equal(qa.checkText({ blocos: [{ id: 'b01', fala: 'Tudo certo.' }], captions: [{ words: [{ word: 'Tudo' }] }] }).length, 0);
+});
+
+test('16:9: motor de cenas recusa orientação inválida', async () => {
+  const { buildScenes } = await import('./scenes.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'land-'));
+  try {
+    assert.throws(() => buildScenes(dir, { duration: 5, layout: { orientation: 'quadrado' }, scenes: [{ type: 'statement', start: 0, end: 5 }] }), /portrait ou landscape/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
