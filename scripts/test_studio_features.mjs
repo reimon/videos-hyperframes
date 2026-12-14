@@ -2086,11 +2086,10 @@ test('avatar_blocks junta clipes sem perder sincronia e qa_premium acha marcador
   assert.equal(qa.checkText({ blocos: [{ id: 'b01', fala: 'Tudo certo.' }], captions: [{ words: [{ word: 'Tudo' }] }] }).length, 0);
 });
 
-test('16:9: motor de cenas recusa tela cheia e orientação inválida', async () => {
+test('16:9: motor de cenas recusa orientação inválida', async () => {
   const { buildScenes } = await import('./scenes.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'land-'));
   try {
-    assert.throws(() => buildScenes(dir, { duration: 5, layout: { orientation: 'landscape' }, scenes: [{ type: 'person-kinetic', start: 0, end: 5, lines: [{ text: 'x', at: 0 }] }] }), /16:9/);
     assert.throws(() => buildScenes(dir, { duration: 5, layout: { orientation: 'quadrado' }, scenes: [{ type: 'statement', start: 0, end: 5 }] }), /portrait ou landscape/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

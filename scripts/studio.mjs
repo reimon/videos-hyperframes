@@ -114,7 +114,8 @@ try {
    const oIdx=args.indexOf('--orientacao');
    const orientacao=oIdx!==-1?args[oIdx+1]:args.find(x=>x.startsWith('--orientacao='))?.split('=')[1];
    if(orientacao && !['portrait','landscape'].includes(orientacao)) throw new Error('--orientacao deve ser portrait ou landscape.');
-   if(orientacao==='landscape') c.layout={...c.layout,orientation:'landscape',fit:'cover',objectPosition:'50% 40%'};
+   // O recordingFrame do template é do painel vertical; em 16:9 a gravação ocupa a coluna ou o quadro.
+   if(orientacao==='landscape'){const {recordingFrame,...rest}=c.layout??{};c.layout={...rest,orientation:'landscape',fit:'cover',objectPosition:'50% 40%'};}
    write(path.join(dest,'video.json'),c);
    write(path.join(dest,'legendas.json'),{reviewed:false,language:'pt-BR',captions:[]});
    for(const file of ['transcricao-original.json','transcricao.txt']) fs.rmSync(path.join(dest,file),{force:true});

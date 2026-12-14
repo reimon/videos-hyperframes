@@ -317,6 +317,9 @@ export function autoFrameProject(projectDir, opts = {}) {
     throw new Error(`video.json não encontrado em ${projectDir}`);
   }
   const c = JSON.parse(fs.readFileSync(videoJsonPath, 'utf8'));
+  if (c.layout?.orientation === 'landscape') {
+    throw new Error('Enquadramento automático é do painel vertical; em 16:9 a gravação ocupa a coluna da direita sem recorte.');
+  }
   if (!c.recording) {
     throw new Error('Este projeto não possui gravação em video.json (campo recording ausente).');
   }

@@ -38,7 +38,7 @@ function pickKeywordsInWindow(keywords, winWords, start, end, limit = 2) {
   return found;
 }
 
-export function buildDraftPlan({ direction, captions, duration, badge = 'ESTÚDIO', landscape = false }) {
+export function buildDraftPlan({ direction, captions, duration, badge = 'ESTÚDIO' }) {
   const allWords = flatWords(captions ?? []);
   const windows = (direction.sceneWindows ?? []).filter((w) => w.end > w.start + 0.3);
   if (!windows.length) {
@@ -58,8 +58,7 @@ export function buildDraftPlan({ direction, captions, duration, badge = 'ESTÚDI
   for (let i = 1; i < normWindows.length; i++) normWindows[i].start = normWindows[i - 1].end;
   normWindows[normWindows.length - 1].end = dur;
 
-  // Em 16:9 não há cena de tela cheia: a pessoa fica sempre na coluna da direita.
-  const middleCycle = landscape ? ['statement', 'list', 'flow', 'swap'] : ['statement', 'list', 'flow', 'person-kinetic', 'swap'];
+  const middleCycle = ['statement', 'list', 'flow', 'person-kinetic', 'swap'];
   const scenes = [];
   const punchIns = [];
   let prevType = null;
@@ -221,7 +220,6 @@ export function draftScenesForProject(projectDir, opts = {}) {
     captions,
     duration: Number(c.duration),
     badge: c.badge ?? c.name ?? 'ESTÚDIO',
-    landscape: c.layout?.orientation === 'landscape',
   });
 
   let backupPath = null;
