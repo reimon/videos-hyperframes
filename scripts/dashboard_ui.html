@@ -362,9 +362,62 @@
   </div>
 </dialog>
 
+<dialog id="layerEffectModal" class="studio-dialog" closedby="any" aria-labelledby="leModalTitle">
+  <div class="dlg-head">
+    <h1 id="leModalTitle">Aplicar efeito em camada</h1>
+    <button type="button" class="ghost icon-btn" onclick="closeModal('layerEffectModal')" aria-label="Fechar">
+      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+    </button>
+  </div>
+  <div class="dlg-body">
+    <div id="leCardsGrid" class="le-grid">
+      <button type="button" class="le-card active" data-le="live-cursor" onclick="selectLayerEffectCard('live-cursor')">
+        <strong>Live cursor</strong>
+        <span>Cursor estilo Figma arrasta você sobre o fundo limpo</span>
+      </button>
+      <button type="button" class="le-card" data-le="clone-row" onclick="selectLayerEffectCard('clone-row')">
+        <strong>Clone row</strong>
+        <span>Clones simétricos em perspectiva atrás da sua fala</span>
+      </button>
+      <button type="button" class="le-card" data-le="orbit-ring" onclick="selectLayerEffectCard('orbit-ring')">
+        <strong>Orbit ring</strong>
+        <span>Anel de texto 3D orbitando ao redor da cabeça</span>
+      </button>
+      <button type="button" class="le-card" data-le="code-body" onclick="selectLayerEffectCard('code-body')">
+        <strong>Code body</strong>
+        <span>Silhueta preenchida por código estilo Matrix</span>
+      </button>
+    </div>
+    <div class="ed-grid">
+      <div class="field">
+        <label for="leStartInput">Início (s)</label>
+        <input id="leStartInput" type="number" step="0.05" min="0" oninput="updateLayerEffectStatus()">
+      </div>
+      <div class="field">
+        <label for="leDurInput">Duração (s)</label>
+        <input id="leDurInput" type="number" step="0.1" min="0.2" value="1.5" oninput="updateLayerEffectStatus()">
+      </div>
+    </div>
+    <div class="btn-row" style="gap:6px">
+      <span style="font-size:12px;color:var(--muted)">Atalhos:</span>
+      <button type="button" class="cmd-chip" onclick="setLayerEffectDuration(1)">1,0 s</button>
+      <button type="button" class="cmd-chip" onclick="setLayerEffectDuration(1.5)">1,5 s</button>
+      <button type="button" class="cmd-chip" onclick="setLayerEffectDuration(2)">2,0 s</button>
+      <button type="button" class="cmd-chip" onclick="setLayerEffectDuration(3)">3,0 s</button>
+    </div>
+    <div id="leAssetStatus" class="ch-alert" style="font-size:12.5px"></div>
+    <div id="leErrorBox" class="cs-error" style="display:none"></div>
+    <div class="btn-row" style="justify-content:flex-end;margin-top:4px">
+      <button type="button" class="ghost" onclick="closeModal('layerEffectModal')">Cancelar</button>
+      <button type="button" id="leSubmitBtn" class="accent-btn" onclick="submitLayerEffectModal()">Aplicar efeito</button>
+    </div>
+  </div>
+</dialog>
+
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="nleDragTip" class="nle-drag-tip"></div>
 
+<script src="/ui/layer_effects.js"></script>
 <script src="/ui/dashboard_ui.js"></script>
 <script src="/ui/dashboard_ui_vsl.js"></script>
 </body>

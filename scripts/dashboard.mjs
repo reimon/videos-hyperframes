@@ -21,6 +21,7 @@ import {
 } from './brand_voice_session.mjs';
 import { runDoctor } from './doctor.mjs';
 import { enableLan, isLanHost, hasAccess, tryLogin, loginPage, tokenFile } from './lan_access.mjs';
+import { missingRequiredSkills } from './setup_skills.mjs';
 import { detectStudioEdits } from './sync_studio.mjs';
 import { listProjectAssets, saveProjectScenes, saveProjectCaptions, getAudioWaveformBars, getVideoFilmstrip } from './project_editor.mjs';
 import { interpretNleCommand, detectUserAiProvider, listUserAiProviders, runAiJsonPrompt } from './ai_command.mjs';
@@ -62,6 +63,7 @@ const UI_ASSETS = {
   'dashboard_ui.css': { file: path.join(__dirname, 'dashboard_ui.css'), mime: 'text/css; charset=utf-8' },
   'dashboard_ui.js': { file: path.join(__dirname, 'dashboard_ui.js'), mime: 'text/javascript; charset=utf-8' },
   'dashboard_ui_vsl.js': { file: path.join(__dirname, 'dashboard_ui_vsl.js'), mime: 'text/javascript; charset=utf-8' },
+  'layer_effects.js': { file: path.join(__dirname, 'layer_effects.js'), mime: 'text/javascript; charset=utf-8' },
 };
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ALLOWED_ACTIONS = new Set([
@@ -1518,6 +1520,16 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const lan = rede ? enableLan({ aberto: !comChave }) : null;
   const server = createDashboardServer(ROOT);
   scheduleDailyChannelRefresh(ROOT);
+  try {
+    if (missingRequiredSkills().length > 0 && process.env.SKIP_SKILLS_SETUP !== '1') {
+      const child = spawn(process.execPath, [path.join(ROOT, 'scripts', 'setup_skills.mjs'), '--quiet'], {
+        cwd: ROOT,
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+    }
+  } catch {}
   server.listen(port, rede ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(`Dublo Studio ativo em http://127.0.0.1:${port}`);
     if (lan) {

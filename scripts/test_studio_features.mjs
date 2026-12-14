@@ -830,6 +830,7 @@ test('orbit-ring e code-body geram subcomposições seek-safe com camadas do rec
     assert.ok(orbitHtml.includes('<canvas id="orbitCanvas"'));
     assert.ok(orbitHtml.includes('DUBLO STUDIO'));
     assert.ok(orbitHtml.includes("window.addEventListener('hf-seek'"));
+    assert.ok(codeHtml.includes('data-media-start="5"'));
     assert.ok(codeHtml.includes('<canvas id="codeCanvas"'));
     assert.ok(codeHtml.includes('const x = 1;'));
     assert.ok(codeHtml.includes("window.addEventListener('hf-seek'"));

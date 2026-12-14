@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { parseEnv } from 'node:util';
 import { saveProjectScenes, saveProjectCaptions, listProjectAssets } from './project_editor.mjs';
+import './layer_effects.js';
 
 function runCliCommand(bin, args, { cwd, timeout = 90000, maxBuffer = 4 * 1024 * 1024 } = {}) {
   return new Promise((resolve, reject) => {
@@ -77,6 +78,7 @@ const VALID_SCENE_TYPES = new Set([
   'chart', 'tree', 'stat', 'media', 'person-kinetic', 'broll-full',
   'pip-demo', 'floating-overlay', 'stage-3d', 'stage-3d-full',
   'cutout-layer', 'virtual-studio-3d',
+  'live-cursor', 'clone-row', 'orbit-ring', 'code-body',
 ]);
 
 const VALID_PIPELINE_ACTIONS = new Set([
@@ -334,7 +336,73 @@ async function callGeminiJson({ apiKey, systemInstruction, userPrompt, model = '
   return JSON.parse(text);
 }
 
+function buildDefaultLayerScene(type, start, end, brandName = 'Dublo') {
+  if (type === 'live-cursor') {
+    return { type, start, end, src: 'assets/cutout-packed.mp4', bgSrc: 'assets/clean-bg.png', alphaFormat: 'packed', cursorLabel: brandName || 'Dublo', dragX: 250, dragY: 0, dragScale: 1.03, returnToOrigin: true };
+  }
+  if (type === 'clone-row') {
+    return { type, start, end, src: 'assets/cutout-packed.mp4', bgSrc: 'assets/clean-bg.png', alphaFormat: 'packed', pairs: 3, spreadX: 230, stepScale: 0.78, stagger: 0.14, collapseAtEnd: true };
+  }
+  if (type === 'orbit-ring') {
+    return { type, start, end, src: 'assets/cutout-packed.mp4', bgSrc: 'assets/clean-bg.png', alphaFormat: 'packed', ringText: 'ORBIT RING • ORBIT RING • ', ringColor: '#f3e5ab', radiusX: 340, radiusY: 95, tiltDeg: -8, turns: 1.15 };
+  }
+  return { type: 'code-body', start, end, src: 'assets/cutout-packed.mp4', alphaFormat: 'packed', codeText: 'const tl = gsap.timeline({ paused: true }); import { buildScenes } from "./scenes.mjs"; // HyperFrames deterministic render', bgTint: '#34d399', cols: 68, rows: 96 };
+}
+
+function resolveLayerEffectCommand(prompt, video, captions, { playheadSec = 0 } = {}) {
+  const raw = String(prompt || '');
+  const m = raw.match(/\b(live[ -]cursor|clone[ -]row|orbit[ -]ring|code[ -]body)\b/i);
+  if (!m) return null;
+  const type = m[1].toLowerCase().replace(/ /g, '-');
+  const dur = Math.max(0.5, Number(video.duration || 10));
+  let start = Math.max(0, Number(playheadSec || 0));
+  let end = Math.min(dur, Number((start + 1.5).toFixed(3)));
+
+  const range = raw.match(/(?:de|entre)\s+(\d+(?:[.,]\d+)?)\s*s?\s+(?:a|at[eé]|e)\s+(\d+(?:[.,]\d+)?)/i);
+  const first = raw.match(/primeiros?\s+(\d+(?:[.,]\d+)?)/i);
+  const word = raw.match(/(?:quando\s+(?:eu\s+)?fal[oa]|palavra)\s+["“']?([\p{L}\p{N}-]+)["”']?/iu);
+
+  if (range) {
+    start = Number(range[1].replace(',', '.'));
+    end = Math.min(dur, Number(range[2].replace(',', '.')));
+  } else if (first) {
+    start = 0;
+    end = Math.min(dur, Number(first[1].replace(',', '.')));
+  } else if (word) {
+    const hits = globalThis.LayerEffects.occurrences(captions || [], word[1]);
+    if (!hits.length) {
+      return { error: true, summary: `Palavra "${word[1]}" não encontrada com tempos válidos na transcrição.` };
+    }
+    if (hits.length > 1) {
+      return {
+        needsChoice: true,
+        occurrences: hits,
+        summary: `A palavra "${word[1]}" aparece ${hits.length} vezes (${hits.map((h) => h.start.toFixed(2) + 's').join(', ')}). Escolha o trecho desejado.`,
+      };
+    }
+    start = hits[0].start;
+    end = Math.min(dur, Number(Math.max(hits[0].end, start + 1.5).toFixed(3)));
+  }
+
+  const brandName = typeof video.brand === 'string' && video.brand ? video.brand : 'Dublo';
+  const scene = buildDefaultLayerScene(type, Number(start.toFixed(3)), Number(end.toFixed(3)), brandName);
+  try {
+    const result = globalThis.LayerEffects.insert(video.scenes || [], scene, dur);
+    return {
+      summary: `Efeito ${type} inserido em ${scene.start}s–${scene.end}s.`,
+      scenes: result.scenes,
+      selectSceneIdx: result.index,
+      layerEffect: scene,
+    };
+  } catch (err) {
+    return { error: true, summary: err.message };
+  }
+}
+
 function runLocalFallback(prompt, video, captions, { playheadSec = 0, selectedSceneIdx = 0 }) {
+  const layerPlan = resolveLayerEffectCommand(prompt, video, captions, { playheadSec });
+  if (layerPlan) return layerPlan;
+
   const q = String(prompt || '').toLowerCase();
   const scenes = structuredClone(video.scenes || []);
   const punchIns = structuredClone(video.punchIns || []);
@@ -434,7 +502,28 @@ export async function interpretNleCommand({
   let mode = 'local';
   let providerLabel = 'Modo Local';
 
-  if (useAi) {
+  const layerIntent = resolveLayerEffectCommand(prompt, video, captions, { playheadSec });
+  if (layerIntent && (layerIntent.error || layerIntent.needsChoice)) {
+    return {
+      ok: !layerIntent.error,
+      needsChoice: Boolean(layerIntent.needsChoice),
+      occurrences: layerIntent.occurrences || [],
+      mode: 'local',
+      providerLabel: 'Validador Local',
+      summary: layerIntent.summary,
+      updatedScenes: false,
+      updatedKeywords: false,
+      needsCutoutBeforeBuild: false,
+      actions: [],
+      selectSceneIdx: Number(selectedSceneIdx || 0),
+    };
+  }
+
+  if (layerIntent && layerIntent.scenes) {
+    plan = layerIntent;
+    mode = 'local';
+    providerLabel = 'Modo Local';
+  } else if (useAi) {
     const systemInstruction = [
       'Você é o copilot NLE do Estúdio HyperFrames.',
       'Receba o pedido do usuário em português e o estado atual do projeto (cenas, legendas, punchIns, assets, playheadSec, selectedSceneIdx).',
@@ -504,7 +593,9 @@ export async function interpretNleCommand({
   let updatedScenes = false;
   let updatedKeywords = false;
   const hasCutoutAsset = assets.includes('assets/cutout-packed.mp4');
+  const hasCleanBgAsset = assets.includes('assets/clean-bg.png');
   let needsCutoutBeforeBuild = false;
+  const missingAssets = [];
 
   if (Array.isArray(plan?.scenes) || Array.isArray(plan?.punchIns)) {
     const nextScenes = Array.isArray(plan.scenes)
@@ -514,6 +605,14 @@ export async function interpretNleCommand({
             if ((s.type === 'virtual-studio-3d' || s.type === 'cutout-layer') && !s.src) {
               if (hasCutoutAsset) return { ...s, src: 'assets/cutout-packed.mp4' };
               needsCutoutBeforeBuild = true;
+            }
+            if (globalThis.LayerEffects?.types?.has(s.type)) {
+              const reqSrc = s.src || 'assets/cutout-packed.mp4';
+              if (!assets.includes(reqSrc)) { needsCutoutBeforeBuild = true; missingAssets.push(reqSrc); }
+              if (s.type !== 'code-body') {
+                const reqBg = s.bgSrc || 'assets/clean-bg.png';
+                if (!assets.includes(reqBg)) { needsCutoutBeforeBuild = true; missingAssets.push(reqBg); }
+              }
             }
             return s;
           })

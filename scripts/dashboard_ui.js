@@ -3157,6 +3157,167 @@ function startPunchDrag(ev, idx) {
   window.addEventListener('mouseup', onUp);
 }
 
+let leModalState = { type: 'live-cursor', start: 0, dur: 1.5, busy: false };
+
+function effectAtWord(gi, wi) {
+  const w = draftCaptions[gi]?.words?.[wi];
+  if (!w || w.start == null || w.end == null || !Number.isFinite(Number(w.start)) || !Number.isFinite(Number(w.end)) || Number(w.end) <= Number(w.start)) { showToast('Esta palavra não tem tempos válidos.'); return; }
+  chooseLayerEffect(Number(w.start), Number(w.end));
+}
+
+function selectLayerEffectCard(type) {
+  if (!LayerEffects.types.has(type)) return;
+  leModalState.type = type;
+  document.querySelectorAll('#leCardsGrid .le-card').forEach((el) => {
+    el.classList.toggle('active', el.dataset.le === type);
+  });
+  updateLayerEffectStatus();
+}
+
+function setLayerEffectDuration(sec) {
+  const el = document.getElementById('leDurInput');
+  if (el) el.value = String(sec);
+  updateLayerEffectStatus();
+}
+
+function updateLayerEffectStatus() {
+  const start = Number(document.getElementById('leStartInput')?.value ?? 0);
+  const dur = Number(document.getElementById('leDurInput')?.value ?? 1.5);
+  const type = leModalState.type;
+  const totalDur = Number(currentDetail?.video?.duration || 0);
+  const assets = currentDetail?.assets || [];
+  const needCutout = !assets.includes('assets/cutout-packed.mp4');
+  const needCleanBg = type !== 'code-body' && !assets.includes('assets/clean-bg.png');
+  const stEl = document.getElementById('leAssetStatus');
+  const errEl = document.getElementById('leErrorBox');
+  const btn = document.getElementById('leSubmitBtn');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+
+  const missing = [];
+  if (needCutout) missing.push('recorte da pessoa (assets/cutout-packed.mp4)');
+  if (needCleanBg) missing.push('fundo limpo (assets/clean-bg.png)');
+
+  if (stEl) {
+    if (missing.length) {
+      stEl.className = 'ch-alert warn';
+      stEl.innerHTML = `<b>Preparação automática:</b> falta ${escHtml(missing.join(' e '))}. Ao clicar abaixo, o estúdio gera via Recorte IA + LaMa e aplica o efeito.`;
+      if (btn) btn.textContent = leModalState.busy ? 'Gerando camadas...' : 'Gerar camadas e aplicar';
+    } else {
+      stEl.className = 'ch-alert';
+      const end = totalDur > 0 ? Math.min(totalDur, start + dur) : start + dur;
+      stEl.innerHTML = `Camadas prontas. O efeito será inserido de <b>${start.toFixed(2)}s</b> até <b>${end.toFixed(2)}s</b>.`;
+      if (btn) btn.textContent = 'Aplicar efeito';
+    }
+  }
+}
+
+function chooseLayerEffect(start, end, defaultType = 'live-cursor') {
+  const totalDur = Number(currentDetail?.video?.duration || 0);
+  if (totalDur > 0 && start >= totalDur - 0.05) {
+    showToast('Mova a agulha para antes do fim do vídeo para inserir um efeito.');
+    return;
+  }
+  const safeStart = Math.max(0, Number(start || 0));
+  const safeDur = end != null && Number(end) > safeStart
+    ? Math.max(0.5, Number((Number(end) - safeStart).toFixed(2)))
+    : 1.5;
+  leModalState = { type: defaultType, start: Number(safeStart.toFixed(2)), dur: safeDur, busy: false };
+  const sEl = document.getElementById('leStartInput');
+  const dEl = document.getElementById('leDurInput');
+  if (sEl) sEl.value = String(leModalState.start);
+  if (dEl) dEl.value = String(leModalState.dur);
+  selectLayerEffectCard(defaultType);
+  const dlg = document.getElementById('layerEffectModal');
+  if (dlg && typeof dlg.showModal === 'function') dlg.showModal();
+}
+
+async function submitLayerEffectModal() {
+  if (leModalState.busy) return;
+  const start = Number(document.getElementById('leStartInput')?.value);
+  const length = Number(document.getElementById('leDurInput')?.value);
+  const errEl = document.getElementById('leErrorBox');
+  const btn = document.getElementById('leSubmitBtn');
+  const showErr = (msg) => {
+    if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+    else showToast(msg);
+  };
+  leModalState.busy = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Aplicando...'; }
+  try {
+    const ok = await insertLayerEffectAt(start, leModalState.type, length, { skipConfirm: true, onError: showErr });
+    if (ok) closeModal('layerEffectModal');
+  } finally {
+    leModalState.busy = false;
+    if (btn) btn.disabled = false;
+    updateLayerEffectStatus();
+  }
+}
+
+async function insertLayerEffectAt(start, type, length, opts = {}) {
+  const reportErr = opts.onError || ((m) => showToast(m));
+  const duration = Number(currentDetail?.video?.duration);
+  if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(duration) || start < 0 || start >= duration) {
+    reportErr('Escolha um intervalo válido dentro do vídeo.');
+    return false;
+  }
+  const end = Math.min(duration, Number((start + length).toFixed(3)));
+  const scene = makeDefaultScene(type, start, end);
+  if (type === 'live-cursor') {
+    const brand = brands.find(b => b.id === currentDetail?.video?.brand);
+    scene.cursorLabel = brand?.name || brand?.nome || 'Dublo';
+  }
+  let assets = currentDetail?.assets || [];
+  let missing = [scene.src, scene.bgSrc].filter(Boolean).filter(p => !assets.includes(p));
+  if (missing.length) {
+    const slug = currentSlug;
+    const before = JSON.stringify({ scenes: draftScenes, captions: draftCaptions });
+    const ok = await runAction('cutout-auto');
+    if (!ok || currentSlug !== slug || before !== JSON.stringify({ scenes: draftScenes, captions: draftCaptions })) {
+      reportErr('A geração de camadas falhou ou o rascunho mudou. Confira o log e tente novamente.');
+      return false;
+    }
+    assets = currentDetail?.assets || [];
+    missing = [scene.src, scene.bgSrc].filter(Boolean).filter(p => !assets.includes(p));
+    if (missing.length) {
+      reportErr('Geração incompleta. Ainda faltam: ' + missing.join(', '));
+      return false;
+    }
+  }
+  try {
+    const result = LayerEffects.insert(draftScenes, scene, duration);
+    draftScenes = result.scenes; selectedSceneIdx = result.index; scenesDirty = true;
+    leftMode = 'inspector'; activeTab = 'scenes'; renderDetail();
+    showToast(end < start + length - 0.001 ? 'Efeito inserido; duração reduzida no fim do vídeo. Salve para atualizar.' : 'Efeito inserido no rascunho. Salve para atualizar.');
+    return true;
+  } catch (err) { reportErr(err.message); return false; }
+}
+function handleLayerCommand(raw) {
+  const m = raw.match(/\b(live[ -]cursor|clone[ -]row|orbit[ -]ring|code[ -]body)\b/i);
+  if (!m) return false;
+  const type = m[1].toLowerCase().replace(/ /g, '-');
+  const q = LayerEffects.normalize(raw);
+  let start = playheadSec, length = 1.5;
+  const range = raw.match(/(?:de|entre)\s+(\d+(?:[.,]\d+)?)\s*s?\s+(?:a|at[eé]|e)\s+(\d+(?:[.,]\d+)?)/i);
+  const first = raw.match(/primeiros?\s+(\d+(?:[.,]\d+)?)/i);
+  const word = raw.match(/(?:quando (?:eu )?fal[oa]|palavra)\s+["“']?([\p{L}\p{N}-]+)["”']?/iu);
+  if (range) { start = Number(range[1].replace(',', '.')); length = Number(range[2].replace(',', '.')) - start; }
+  else if (first) { start = 0; length = Number(first[1].replace(',', '.'));  }
+  else if (word) {
+    const hits = LayerEffects.occurrences(draftCaptions, word[1]);
+    if (!hits.length) { showToast('Palavra não encontrada com tempos válidos.'); return true; }
+    let hit = hits[0];
+    if (hits.length > 1) {
+      const choice = prompt('Palavra repetida. Escolha a ocorrência pelo número:\n' + hits.map((h,i) => (i+1) + ': ' + h.start.toFixed(2) + 's').join('\n'));
+      if (choice === null) return true;
+      hit = hits[Number(choice)-1];
+      if (!hit) { showToast('Ocorrência inválida.'); return true; }
+    }
+    start = hit.start; length = hit.end - hit.start;
+  }
+  insertLayerEffectAt(start, type, length);
+  return true;
+}
+
 function addPunchInAtPlayhead() {
   const at = Number(playheadSec.toFixed(2));
   draftPunchIns.push({ at, scale: 1.08, hold: 1.2 });
@@ -3215,6 +3376,9 @@ async function runQuickCommand(presetText) {
   const raw = (presetText ?? input?.value ?? '').trim();
   if (!raw || !currentSlug || busy) return;
   if (!presetText && input) input.value = '';
+
+  if (handleLayerCommand(raw)) return;
+  if (scenesDirty || captionsDirty || currentDetail?.syncState?.hasEdits) { showToast('Salve as alterações pendentes e sincronize o Studio antes de usar este comando.'); return; }
 
   if (/sob medida|anima[cç][aã]o (personalizada|pr[oó]pria|exclusiva)|cena (com|em|por) c[oó]digo/i.test(raw)) {
     const idx = Math.max(0, draftScenes.findIndex((sc) => playheadSec >= Number(sc.start) && playheadSec < Number(sc.end)));
@@ -3744,6 +3908,8 @@ async function refreshStudioStatus() {
 }
 
 async function refreshAll() {
+  const preserveSlug = currentSlug;
+  const pending = { scenes: scenesDirty ? structuredClone(draftScenes) : null, punches: scenesDirty ? structuredClone(draftPunchIns) : null, captions: captionsDirty ? structuredClone(draftCaptions) : null, style: captionsDirty ? structuredClone(draftCapStyle) : null, selected: selectedSceneIdx };
   [projects, brands, sharedLibrary, capabilities] = await Promise.all([
     api('/api/projects'),
     api('/api/brands'),
@@ -3758,6 +3924,11 @@ async function refreshAll() {
   if (!currentSlug && projects.length) currentSlug = projects[0].slug;
   if (appView === 'editor' && currentSlug) {
     await selectProject(currentSlug, true);
+    if (currentSlug === preserveSlug) {
+      if (pending.scenes) { draftScenes = pending.scenes; draftPunchIns = pending.punches; scenesDirty = true; selectedSceneIdx = pending.selected; }
+      if (pending.captions) { draftCaptions = pending.captions; draftCapStyle = pending.style; captionsDirty = true; }
+      if (pending.scenes || pending.captions) renderDetail();
+    }
   } else {
     renderActiveView();
   }
@@ -3949,7 +4120,7 @@ async function runAction(action, extra = {}) {
     return;
   }
 
-  await new Promise((resolve) => {
+  return await new Promise((resolve) => {
     const es = new EventSource('/api/jobs/' + encodeURIComponent(jobRes.jobId) + '/stream');
     es.addEventListener('log', (ev) => {
       const data = JSON.parse(ev.data);
@@ -3974,9 +4145,9 @@ async function runAction(action, extra = {}) {
       if (action === 'preview' && data.ok) playerMode = 'studio';
       showToast(data.ok ? 'Ação "' + action + '" concluída.' : 'Falha em "' + action + '" (veja o console).');
       await refreshAll();
-      resolve();
+      resolve(Boolean(data.ok));
     });
-    es.onerror = () => { es.close(); setBusy(false); resolve(); };
+    es.onerror = () => { es.close(); setBusy(false); resolve(false); };
   });
 }
 
@@ -4153,6 +4324,7 @@ function removePunchIn(idx) {
 }
 async function saveScenesNow() {
   if (!currentSlug || busy) return;
+  if (currentDetail?.syncState?.hasEdits) { showToast('Sincronize as edições do Studio antes de salvar cenas.'); return; }
   const pendingCode = draftScenes.findIndex((sc) => sc.type === 'codigo' && !sc.src);
   if (pendingCode >= 0) { selectedSceneIdx = pendingCode; activeTab = 'scenes'; leftMode = 'inspector'; renderDetail(); showToast('A cena ' + (pendingCode + 1) + ' (sob medida) ainda não foi aceita. Crie e aceite a animação antes de salvar.'); return; }
   setBusy(true, 'Salvando cenas e reconstruindo...');
@@ -4198,6 +4370,7 @@ function editCaptionWord(gIdx, wIdx) {
 }
 async function saveCaptionsNow() {
   if (!currentSlug || busy) return;
+  if (currentDetail?.syncState?.hasEdits) { showToast('Sincronize as edições do Studio antes de salvar legendas.'); return; }
   setBusy(true, 'Salvando legendas...');
   consoleOpen = true;
   const res = await api('/api/project/' + encodeURIComponent(currentSlug) + '/captions', {
@@ -4396,7 +4569,7 @@ function renderCaptionEditor() {
       const isKw = kws.has(clean);
       return `<span class="w-chip ${isKw ? 'kw' : ''}" onclick="toggleKeyword('${escHtml(w.word)}')" title="Clique para destacar | Editar texto">
         <span>${escHtml(w.word)}</span>
-        <span class="w-edit" onclick="event.stopPropagation();editCaptionWord(${gi},${wi})">editar</span>
+        <span class="w-edit" onclick="event.stopPropagation();editCaptionWord(${gi},${wi})">editar</span><span class="w-edit" onclick="event.stopPropagation();effectAtWord(${gi},${wi})">efeito</span>
       </span>`;
     }).join('');
     return `<div class="cap-group"><div class="cap-time">${Number(startT).toFixed(2)}s</div><div class="cap-words">${wordsHtml}</div></div>`;
@@ -4582,7 +4755,7 @@ function renderTimeline(v, qa, d) {
     const clampedEnd = Math.min(ce, Math.max(cs + 0.08, nextStart));
     const w = Math.max(0.4, ((clampedEnd - cs) / dur) * 100);
     const txt = (c.words || []).map((x) => x.word).join(' ').trim();
-    return `<div class="nle-cap-seg" style="left:${left}%;width:${w}%" onclick="seekTo(${cs},true)" title="${cs.toFixed(2)}s: ${escHtml(txt)}">${escHtml(txt)}</div>`;
+    return `<div class="nle-cap-seg" style="left:${left}%;width:${w}%" onclick="seekTo(${cs},true)" oncontextmenu="event.preventDefault();chooseLayerEffect(${cs},${ce})" title="${cs.toFixed(2)}s: ${escHtml(txt)} · clique direito para aplicar efeito">${escHtml(txt)}</div>`;
   }).join('');
 
   const bars = (d?.waveformBars || []).length ? d.waveformBars : Array.from({ length: 72 }, () => 0.25);
@@ -4990,6 +5163,7 @@ function renderDetail() {
             </div>
             <div class="btn-row" style="gap:6px">
               ${scenesDirty ? '<button type="button" class="primary sm" onclick="saveScenesNow()" title="Cmd+S / Ctrl+S">Salvar alterações *</button>' : ''}
+              <button type="button" class="sm" onclick="chooseLayerEffect(playheadSec)">+ Efeito aqui</button>
               <button type="button" class="sm" onclick="addPunchInAtPlayhead()">+ Zoom</button>
               ${(d.assets || []).includes('assets/cutout-packed.mp4') || v.cutout ? '<span class="pill ok" style="font-size:11px;padding:2px 8px">Recorte IA pronto</span>' : '<button type="button" class="sm" onclick="runAction(\'cutout-auto\')">Recorte IA</button>'}
               ${d.syncState?.hasEdits ? '<span class="pill warn" style="font-size:11px;padding:2px 8px">Sync pendente</span>' : '<span class="pill ok" style="font-size:11px;padding:2px 8px">Sincronizado</span>'}
